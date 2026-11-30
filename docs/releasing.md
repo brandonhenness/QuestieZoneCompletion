@@ -5,14 +5,33 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
-## v0.2.0-beta.10 preparation
+## v0.2.0-beta.10 release record
 
 Local release validation on **2026-11-30** passed **221 Lua cases and 16 Python
 cases**, Lua 5.1 syntax checks for all 17 project/test files, and ten-file package
 validation. The [authenticated CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/46387144365)
-passed before tagging. Both publishing gates remain enabled for the requested
+passed before tagging. Both publishing gates were enabled for the requested
 beta publication. The wider client matrix remains open and is disclosed in
-the versioned release notes; publication is performed by the tagged workflow.
+the versioned release notes.
+
+Publication verified on **2026-11-30**:
+
+| Item | Confirmed result |
+| --- | --- |
+| Release commit | `36aa9aa73df8603dc83e3f394e9e066660758eef`, pushed to `main` |
+| GitHub release | Published prerelease [v0.2.0-beta.10](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.10) |
+| Main CI | [46387428857](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/46387428857), succeeded |
+| Tagged workflow | [46387473587](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/46387473587), validation and publication succeeded |
+| CurseForge file | Upload accepted as [9928461](https://www.curseforge.com/wow/addons/questie-zone-completion/files/9928461); Beta, Forever `1.60.1`, version ID `17053`, type `88568` |
+| Artifact verification | GitHub ZIP, checksum, durable CurseForge receipt and downloadable CurseForge CDN ZIP agree; all ten runtime/license members match the source and installed addon |
+
+Published ZIP SHA-256:
+`53423e9d0b0ad4920c5388232f62c05800cab8f1b4c1c9a6b14d0e4d02716db2`.
+The local Windows archive has a different compressed ZIP hash; its normalized
+members match the published archive. The workflow artifact and its checksum are
+the distribution identity. The client was not restarted or operated by the
+agent. This record verifies API acceptance and CDN availability; author-portal
+moderation status was not separately inspected.
 
 ## First-release record
 

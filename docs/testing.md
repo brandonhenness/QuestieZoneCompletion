@@ -138,6 +138,19 @@ SavedVariables and dependency files were not edited. The client was not operated
 by the agent; live startup verification remains pending. No release was
 published. The beta.9 record above belongs to the preceding settings-order build.
 
+The requested **v0.2.0-beta.10 publication** completed on 2026-11-30 from commit
+`36aa9aa73df8603dc83e3f394e9e066660758eef`. Release validation again passed all
+**221 Lua cases and 16 Python cases**, plus Lua 5.1 syntax checks for 17 files,
+and source/package validation. Main CI and the tagged validation/publish workflow
+also succeeded. GitHub published the beta and CurseForge accepted file `9928461`
+for Forever `1.60.1` on the Beta channel. The downloaded GitHub and CurseForge
+CDN ZIPs have identical SHA-256:
+`53423e9d0b0ad4920c5388232f62c05800cab8f1b4c1c9a6b14d0e4d02716db2`.
+The checksum and durable upload receipt agree; all ten members match the source
+and installed addon. These are package/distribution checks, not client smoke
+tests. The local Windows ZIP hashes above remain historical build records.
+See the [release record](releasing.md#v020-beta10-release-record).
+
 Local results for `0.2.0-beta.3` on 2026-11-18: **86 Lua cases and 16 Python cases passed**, using
 Lua 5.1.5 from the ignored QuestieDB research checkout and Python 3.14. The
 interpreter is not bundled with this project. Manifest validation and the beta
