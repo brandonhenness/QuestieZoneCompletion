@@ -128,6 +128,28 @@ return function(test, equal)
             Questie.db.profile = {trackerEnabled = true, trackerLocked = true}
             return frame, base
         end
+        function fixture:sectionTracker(lines)
+            self:tracker()
+            self.lines, self.log, self.untracked = lines or {}, {}, {}
+            self.modules.QuestieTracker.UpdateHeight = function() end
+            self.modules.QuestieTracker.IsTrackedByQuestie = function(id) return not self.untracked[id] end
+            self.modules.TrackerHeaderFrame = {headerFrame = {}}
+            self.modules.TrackerQuestFrame = {questFrame = {ScrollChildFrame = {}}, PositionTrackedQuestsFrame = function() end}
+            self.modules.TrackerUtils = {HasQuest = function() return true end,
+                GetQuestGroupName = function(quest) return quest.nativeGroup end}
+            self.modules.TrackerLinePool = {
+                GetHighestIndex = function() return #self.lines end,
+                GetLine = function(index) return self.lines[index] end,
+                ResetLinesForChange = function() end,
+            }
+            self.modules.QuestSection = {Draw = function() end}
+            self.modules.LineBuilder = {AddHeader = function() end}
+            self.modules.TrackerLayout = {}
+            self.modules.TrackerData = {GetQuests = function() return self.log end}
+            Questie.db.char.isTrackerExpanded = true
+            Questie.db.char.collapsedZones = {}
+            Questie.db.profile.trackerSortObjectives = "byZone"
+        end
         function fixture:add(id, categories, record)
             record = record or {}
             if record.name == nil then record.name = "Quest " .. id end
@@ -144,6 +166,19 @@ return function(test, equal)
         function fixture:connect()
             return ns.Adapter:Connect(function() self.readyCalls = self.readyCalls + 1 end,
                 function() self.updateCalls = self.updateCalls + 1 end)
+        end
+        function fixture:acceptQuestSets()
+            self.journey.private.questsByZone.CategorizeQuests = function(_, members)
+                local result = {}
+                for _, category in ipairs(self.tree) do
+                    local group = {value = category.value, children = {}}
+                    for _, child in ipairs(category.children) do
+                        if members[child.value] then group.children[#group.children + 1] = child end
+                    end
+                    result[#result + 1] = group
+                end
+                return result
+            end
         end
         return fixture
     end
@@ -413,6 +448,119 @@ return function(test, equal)
         equal(f.modules.TrackerBaseFrame, nil)
     end)
 
+    test("embedding discovery requires complete initialized tracker surfaces without creating modules", function()
+        local f = fresh()
+        local frame, base = f:tracker()
+        local before = f.imports
+        equal(f.ns.Adapter:GetTrackerIntegration(), nil)
+        equal(f.modules.TrackerHeaderFrame, nil)
+        local header, quest = {}, {ScrollChildFrame = {}}
+        f.modules.TrackerHeaderFrame = {headerFrame = header}
+        f.modules.TrackerQuestFrame = {questFrame = quest, PositionTrackedQuestsFrame = function() end}
+        f.modules.TrackerUtils = {HasQuest = function() return true end}
+        f.modules.QuestieTracker.UpdateHeight = function() end
+        Questie.db.char.isTrackerExpanded = true
+        local context = f.ns.Adapter:GetTrackerIntegration()
+        equal(context.baseFrame, frame)
+        equal(context.base, base)
+        equal(context.headerFrame, header)
+        equal(context.questFrame, quest)
+        equal(context.profile, Questie.db.profile)
+        equal(context.char, Questie.db.char)
+        equal(context.hasQuests(), true)
+        equal(f.imports > before, true)
+        f.modules.QuestieTracker.UpdateHeight = nil
+        equal(f.ns.Adapter:GetTrackerIntegration(), nil)
+        equal(f.ns.Adapter:GetTrackerAnchor(), frame)
+        f.modules.QuestieTracker.UpdateHeight = function() end
+        Questie.db.char.isTrackerExpanded = nil
+        equal(f.ns.Adapter:GetTrackerIntegration(), nil)
+        Questie.db.char.isTrackerExpanded = false
+        equal(f.ns.Adapter:GetTrackerIntegration().char.isTrackerExpanded, false)
+        Questie.API.isReady = false
+        equal(f.ns.Adapter:GetTrackerIntegration(), nil)
+    end)
+
+    test("section discovery maps native header members to full Journey groups including professions", function()
+        local f = fresh()
+        local cooking = {mode = "zone", expandZone = {zoneId = "Localized Cooking"}}
+        local barrens = {mode = "zone", expandZone = {zoneId = "Native Barrens alias"}}
+        f:sectionTracker({cooking, {mode = "quest", Quest = {Id = 201}},
+            {mode = "objective", Quest = {Id = 201}}, barrens, {mode = "quest", Quest = {Id = 101}}})
+        f.journey.zoneMap = {[12] = {[101] = true, [102] = true}, [-304] = {[201] = true, [202] = true}}
+        local sections = f.ns.Adapter:GetTrackerSections()
+        equal(#sections, 2)
+        equal(sections[1].line, cooking)
+        equal(sections[1].groupId, -304)
+        equal(sections[1].groupName, "Localized Cooking")
+        equal(#sections[1].questIds, 1)
+        equal(sections[2].groupId, 12)
+        equal(sections[2].key, "Native Barrens alias")
+        equal(sections[2].index, 4)
+    end)
+
+    test("collapsed section recovers tracked members through Questie's native grouping", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Cooking"}}})
+        Questie.db.char.collapsedZones.Cooking = true
+        f.log = {[201] = {Id = 201, nativeGroup = "Cooking"}, [301] = {Id = 301, nativeGroup = "Cooking"}}
+        f.untracked[301] = true
+        f.journey.zoneMap = {[-304] = {[201] = true}, [12] = {[301] = true}}
+        local section = f.ns.Adapter:GetTrackerSections()[1]
+        equal(section.collapsed, true)
+        equal(section.groupId, -304)
+        equal(#section.questIds, 1)
+        equal(section.questIds[1], 201)
+    end)
+
+    test("mixed ambiguous unknown and synthetic headings never invent a group total", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Mixed"}},
+            {mode = "quest", Quest = {Id = 101}}, {mode = "quest", Quest = {Id = 201}},
+            {mode = "zone", expandZone = {zoneId = "Ambiguous"}}, {mode = "quest", Quest = {Id = 301}},
+            {mode = "zone", expandZone = {zoneId = "Unknown"}}, {mode = "quest", Quest = {Id = 999}},
+            {mode = "zone", expandZone = {zoneId = "Achievements"}}, {mode = "achieve", Quest = {Id = 101}}})
+        f.journey.zoneMap = {[12] = {[101] = true, [301] = true}, [-304] = {[201] = true, [301] = true}}
+        local sections = f.ns.Adapter:GetTrackerSections()
+        equal(#sections, 4)
+        for _, section in ipairs(sections) do equal(section.groupId, nil) end
+        Questie.db.profile.trackerSortObjectives = "byLevel"
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+    end)
+
+    test("section matching follows Journey redirects and refreshes the index when its map changes", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Native title"}},
+            {mode = "quest", Quest = {Id = 101}}})
+        f.journey.zoneMap = {[141] = {[101] = true}}
+        equal(f.ns.Adapter:GetTrackerSections()[1].groupId, 141)
+        f.journey.zoneMap = {[12] = {[101] = true}}
+        equal(f.ns.Adapter:GetTrackerSections()[1].groupId, 12)
+        f.modules.TrackerUtils.GetQuestGroupName = nil
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+        equal(f.modules.TrackerUtils.GetQuestGroupName, nil)
+    end)
+
+    test("group snapshots count a whole profession category and preserve its signed identity", function()
+        local f = fresh()
+        f:add(201, "a"):add(202, "c")
+        f.completed[202] = true
+        local group = {[201] = true, [202] = true}
+        f.journey.zoneMap[-304] = group
+        f.journey.private.questsByZone.CategorizeQuests = function(_, members)
+            equal(members, group)
+            return f.tree
+        end
+        local snapshot = f.ns.Adapter:GetGroupSnapshot(-304, "Cooking")
+        local progress = f.ns.ZoneProgress.Calculate(snapshot, "available")
+        equal(progress.zoneId, -304)
+        equal(progress.zoneName, "Cooking")
+        equal(progress.total, 2)
+        equal(progress.completed, 1)
+        equal(progress.percent, 50)
+        equal(f.ns.Adapter:GetGroupSnapshot(0, "Invalid").status, "unavailable")
+    end)
+
     test("attached Ctrl-drag delegates movement and persistence to Questie's own handlers", function()
         local f = fresh()
         local frame, base = f:tracker()
@@ -531,6 +679,106 @@ return function(test, equal)
         equal(style.backdropEnabled, false)
         equal(style.backdropColor[4], 0)
         equal(style.borderColor[4], 0)
+    end)
+
+    test("native section styling matches rendered zone typography inline color and row geometry", function()
+        local f = fresh()
+        f:tracker()
+        Questie.db.profile.trackerFontSizeZone = 12
+        local line = {mode = "zone", label = {
+            GetFont = function() return "Fonts/NativeZone.ttf", 14, "THICKOUTLINE" end,
+            GetTextColor = function() return 1, 1, 1 end,
+            GetText = function() return "|cFFC0C0C0Localized zone|r" end,
+        }, GetPoint = function() return "TOPLEFT", {}, "TOPLEFT", 10, 0 end,
+            GetWidth = function() return 276 end}
+        f.modules.TrackerLinePool = {GetFirstLine = function() return line end}
+        local style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.zoneFont, "Fonts/NativeZone.ttf")
+        equal(style.zoneFontSize, 14)
+        equal(style.zoneOutline, "THICKOUTLINE")
+        equal(style.zoneColor[1], 192 / 255)
+        equal(style.zoneColor[2], 192 / 255)
+        equal(style.sectionLeftInset, 10)
+        equal(style.sectionRightInset, 34)
+        style.zoneColor[1] = 0
+        equal(f.ns.Adapter:GetTrackerStyle().zoneColor[1], 192 / 255)
+    end)
+
+    test("native section styling follows configured fonts and shared content margins", function()
+        local f = fresh()
+        f:tracker()
+        local profile = Questie.db.profile
+        profile.trackerFontZone, profile.trackerFontSizeZone, profile.trackerFontOutline = "Native zone", 15, "OUTLINE"
+        local line = {mode = "zone", GetPoint = function() return "TOPLEFT", {}, "TOPLEFT", 12, 0 end,
+            GetWidth = function() return 260 end}
+        f.modules.TrackerLinePool = {GetLine = function(index) equal(index, 1); return line end}
+        LibStub = function()
+            return {Fetch = function(_, kind, name)
+                if name == "Native zone" then return "Fonts/ProfileZone.ttf" end
+            end}
+        end
+        local style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.zoneFont, "Fonts/ProfileZone.ttf")
+        equal(style.zoneFontSize, 15)
+        equal(style.zoneOutline, "OUTLINE")
+        equal(style.sectionLeftInset, 12)
+        equal(style.sectionRightInset, 32)
+        equal(style.contentWidth, 276)
+    end)
+
+    test("stale early header widths cannot change live progress width after resize or reset", function()
+        local f = fresh()
+        local frame = f:tracker()
+        local liveWidth = 363
+        frame.GetWidth = function() return liveWidth end
+        local stale = {mode = "zone", GetPoint = function() return "TOPLEFT", {}, "TOPLEFT", 10, 0 end,
+            GetWidth = function() return 159 end}
+        f.modules.TrackerLinePool = {GetFirstLine = function() return stale end}
+        local style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.contentWidth, 319)
+        equal(style.sectionRightInset, 34)
+        liveWidth = 204
+        stale.GetWidth = function() return 319 end
+        style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.contentWidth, 160)
+        equal(style.sectionRightInset, 34)
+        liveWidth = 484
+        equal(f.ns.Adapter:GetTrackerStyle().contentWidth, 440)
+    end)
+
+    test("native interaction detection reads module and frame flags without importing modules", function()
+        local f = fresh()
+        local frame, base = f:tracker()
+        local imports = f.imports
+        equal(f.ns.Adapter:IsTrackerInteracting(), false)
+        base.isSizing = true
+        equal(f.ns.Adapter:IsTrackerInteracting(), true)
+        base.isSizing, frame.isMoving = false, true
+        equal(f.ns.Adapter:IsTrackerInteracting(), true)
+        frame.isMoving = false
+        equal(f.ns.Adapter:IsTrackerInteracting(), false)
+        equal(f.imports, imports)
+        f.modules.TrackerBaseFrame = nil
+        equal(f.ns.Adapter:IsTrackerInteracting(), false)
+        equal(f.modules.TrackerBaseFrame, nil)
+    end)
+
+    test("optional missing or failing section measurements preserve safe tracker styling", function()
+        local f = fresh()
+        f:tracker()
+        f.modules.TrackerLinePool = {GetFirstLine = function() error("pool not initialized") end}
+        local style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.sectionLeftInset, 10)
+        equal(style.sectionRightInset, 34)
+        equal(style.zoneFontSize, 12)
+        f.modules.TrackerLinePool.GetFirstLine = function()
+            return {mode = "zone", GetPoint = function() error("changed point contract") end,
+                GetWidth = function() return 10000 end, label = {GetFont = function() error("font unavailable") end}}
+        end
+        style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.sectionLeftInset, 10)
+        equal(style.sectionRightInset, 34)
+        equal(style.zoneFontSize, 12)
     end)
 
     test("layout observers register once and never propagate a callback failure into Questie", function()
@@ -718,5 +966,95 @@ return function(test, equal)
         f.journey.ToggleJourneyWindow = function() error("Upstream UI changed") end
         equal(f.ns.Adapter:OpenJourney(), false)
         equal(type(f.ns.Adapter.lastError), "string")
+    end)
+
+    test("overall membership union deduplicates overlapping zones and profession categories", function()
+        local f = fresh()
+        f.journey.zoneMap = {[12] = {[101] = true, [102] = true}, [-304] = {[102] = true, [103] = true}}
+        local ids, source = f.ns.Adapter:GetKnownQuestIds()
+        equal(#ids, 3)
+        equal(ids[1], 101)
+        equal(ids[2], 102)
+        equal(ids[3], 103)
+        equal(source, f.journey.zoneMap)
+        equal(f.ns.Adapter:GetKnownQuestIds(), ids)
+        f.journey.zoneMap = {[141] = {[103] = true}}
+        local replacement, newSource = f.ns.Adapter:GetKnownQuestIds()
+        equal(#replacement, 1)
+        equal(replacement[1], 103)
+        equal(newSource == source, false)
+    end)
+
+    test("overall malformed membership cannot silently produce an exact union", function()
+        local f = fresh()
+        for _, map in ipairs({{[12] = {["invalid"] = true}}, {[12] = {[101] = false}},
+            {[12] = {[1.5] = true}}, {[12] = "missing members"}, {["bad category"] = {[101] = true}}}) do
+            f.journey.zoneMap = map
+            local ids, state = f.ns.Adapter:GetKnownQuestIds()
+            equal(ids, nil)
+            equal(state.status, "incomplete")
+        end
+    end)
+
+    test("overall membership respects readiness missing modules and empty known data", function()
+        local f = fresh()
+        Questie.API.isReady = false
+        local ids, state = f.ns.Adapter:GetKnownQuestIds()
+        equal(ids, nil)
+        equal(state.status, "waiting")
+        equal(f.imports, 0)
+        Questie.API.isReady = true
+        f.journey.zoneMap = {}
+        equal(#f.ns.Adapter:GetKnownQuestIds(), 0)
+        f.modules.QuestieJourney = nil
+        ids, state = f.ns.Adapter:GetKnownQuestIds()
+        equal(ids, nil)
+        equal(state.status, "unavailable")
+    end)
+
+    test("arbitrary quest batches share current-zone eligibility and confirmed history rules", function()
+        local f = fresh()
+        f:add(101, "a"):add(102, "c"):add(103, "p"):add(104, "r", {repeatable = true})
+            :add(105, "a", {daily = true}):add(106, "u"):add(107, "c")
+        f.completed[102], f.active[101] = true, true
+        local zone = f:progress("total")
+        f:acceptQuestSets()
+        f.modules.QuestiePlayer, f.modules.ZoneDB = nil, nil
+        local batch = f.ns.Adapter:GetQuestSnapshot({101, 102, 103, 104, 105, 106, 107, 102}, "All known quests")
+        local result = f.ns.ZoneProgress.Calculate(batch, "total")
+        equal(#batch.quests, 7)
+        equal(result.zoneName, "All known quests")
+        for _, field in ipairs({"completed", "total", "inProgress", "available", "missingRequirements", "repeatable", "alternatives", "unobtainable"}) do
+            equal(result[field], zone[field], field)
+        end
+        equal(result.completed, 1)
+        equal(result.inProgress, 1)
+        equal(result.total, 3)
+    end)
+
+    test("overall unknown pointers remain unknown and malformed batch lists fail safely", function()
+        local f = fresh()
+        f:add(101, "a")
+        f:acceptQuestSets()
+        local result = f.ns.ZoneProgress.Calculate(f.ns.Adapter:GetQuestSnapshot({101, 999}), "total")
+        equal(result.status, "incomplete")
+        equal(result.unknown, 1)
+        equal(result.percent, nil)
+        equal(f.ns.Adapter:GetQuestSnapshot({101, "bad"}).status, "unavailable")
+        equal(f.ns.Adapter:GetQuestSnapshot({[2] = 101}).status, "unavailable")
+    end)
+
+    test("only verified objective updates can leave overall historical counts cached", function()
+        local f = fresh()
+        Questie.API.Enums = {QuestUpdateTriggerReason = {QUEST_UPDATED = 37, QUEST_ACCEPTED = 38}}
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(1, 37), true)
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(nil, 37), false)
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(0, 37), false)
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(1, 38), false)
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(1, 2), false)
+        Questie.API.Enums.QuestUpdateTriggerReason.QUEST_UPDATED = false
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(1, false), false)
+        Questie.API.Enums = nil
+        equal(f.ns.Adapter:IsObjectiveOnlyUpdate(1, 37), false)
     end)
 end

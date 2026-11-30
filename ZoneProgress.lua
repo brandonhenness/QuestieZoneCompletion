@@ -8,6 +8,7 @@ function Progress.Calculate(snapshot, mode)
     mode = mode == "available" and "available" or "total"
     local result = {
         zoneName = snapshot.zoneName or "Unknown zone",
+        zoneId = snapshot.zoneId,
         status = snapshot.status or "incomplete",
         message = snapshot.message,
         mode = mode,

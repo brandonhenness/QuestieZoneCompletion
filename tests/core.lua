@@ -9,6 +9,7 @@ return function(test, equal)
             time = 0, timers = {}, timerSequence = 0, timerCalls = {}, events = {}, messages = {},
             snapshots = 0, connects = 0, registrations = 0, initialized = 0, created = 0, applied = 0,
             rendered = 0, nativeRegistrations = 0, layoutObservers = 0, status = options.status or "ready",
+            overallRequests = 0, overallCancels = 0, overallCallbacks = {}, overallModes = {},
         }
         function state:Advance(target)
             local executed = 0
@@ -67,9 +68,11 @@ return function(test, equal)
         ns.UI = {
             Create = function() state.created = state.created + 1 end,
             ApplySettings = function() state.applied = state.applied + 1 end,
-            Render = function(_, progress)
+            Render = function(_, progress, sections, overall)
                 state.rendered = state.rendered + 1
                 state.lastRendered = progress
+                state.lastSections = sections
+                state.lastOverall = overall
             end,
         }
         ns.Adapter = {
@@ -99,6 +102,14 @@ return function(test, equal)
             state.calculatedMode = mode
             return {status = snapshot.status, marker = state.snapshots}
         end}
+        ns.OverallProgress = {
+            Request = function(_, mode, onResult)
+                state.overallRequests = state.overallRequests + 1
+                state.overallModes[#state.overallModes + 1] = mode
+                state.overallCallbacks[#state.overallCallbacks + 1] = onResult
+            end,
+            Cancel = function() state.overallCancels = state.overallCancels + 1 end,
+        }
         assert(loadfile("Core.lua"))("QuestieZoneCompletion", ns)
         local ok, reason = pcall(callback, ns, state)
         for _, name in ipairs(names) do _G[name] = old[name] end
@@ -176,6 +187,190 @@ return function(test, equal)
             equal(state.snapshots, 1)
             state:Event("PLAYER_ENTERING_WORLD")
             equal(state.layoutObservers, 1)
+        end)
+    end)
+
+    test("leaving combat promptly reapplies postponed embedded geometry", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            state:Advance(0.35)
+            local applied = state.applied
+            state:Event("PLAYER_REGEN_ENABLED")
+            equal(state:Pending(0.1), 1)
+            state:Advance(0.45)
+            equal(state.applied, applied + 1)
+            equal(state.snapshots, 1)
+        end)
+    end)
+
+    test("core counts each requested full group once per data refresh and reuses it on layout", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.attachToTracker, ns.settings.trackerPlacement, ns.settings.sectionScope = true, "embedded", "all"
+            local groups = 0
+            ns.Adapter.Snapshot = function() return {status = "ready", zoneId = 12} end
+            ns.Adapter.GetTrackerSections = function()
+                return {{groupId = 12, groupName = "Barrens"}, {groupId = -304, groupName = "Cooking"},
+                    {groupId = -304, groupName = "Cooking alias"}, {key = "Unknown"}}
+            end
+            ns.Adapter.GetGroupSnapshot = function(_, groupId, name)
+                groups = groups + 1
+                equal(groupId, -304)
+                return {status = "ready", zoneId = groupId, zoneName = name}
+            end
+            ns.ZoneProgress.Calculate = function(snapshot) return snapshot end
+            state:Advance(0.35)
+            equal(groups, 1)
+            equal(ns.sectionProgress[12], ns.progress)
+            equal(ns.sectionProgress[-304].zoneName, "Cooking")
+            equal(state.lastSections, ns.sectionProgress)
+            ns:RequestLayoutRefresh()
+            state:Advance(0.45)
+            equal(groups, 1)
+            ns.settings.sectionScope = "current"
+            ns:RequestRefresh()
+            state:Advance(0.8)
+            equal(groups, 1)
+            equal(ns.sectionProgress[-304], nil)
+        end)
+    end)
+
+    test("overall work is opt-in and completed results repaint without rescanning", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            state:Advance(0.35)
+            equal(state.overallRequests, 0)
+            ns.settings.showOverall = true
+            ns:RequestRefresh()
+            equal(ns.overallProgress.status, "calculating")
+            state:Advance(0.7)
+            equal(state.overallRequests, 1)
+            equal(state.lastOverall.status, "calculating")
+            local result = {status = "ready", zoneName = "All known quests", completed = 40, total = 100, percent = 40}
+            state.overallCallbacks[1](result)
+            equal(ns.overallProgress, result)
+            local snapshots = state.snapshots
+            state:Advance(0.8)
+            equal(state.overallRequests, 1)
+            equal(state.snapshots, snapshots)
+            ns:RequestLayoutRefresh()
+            state:Advance(1)
+            equal(state.overallRequests, 1)
+        end)
+    end)
+
+    test("dirty quest events cancel before debounce and stale totals cannot publish", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.showOverall = true
+            state:Advance(0.35)
+            equal(state.overallRequests, 1)
+            local stale = state.overallCallbacks[1]
+            state:Event("QUEST_ACCEPTED", 101)
+            equal(state.overallCancels, 1)
+            equal(ns.overallProgress.status, "calculating")
+            state:Event("QUEST_ACCEPTED", 102)
+            stale({status = "ready", completed = 999})
+            equal(ns.overallProgress.status, "calculating")
+            state:Advance(0.7)
+            equal(state.overallRequests, 2)
+            stale({status = "ready", completed = 999})
+            equal(ns.overallProgress.status, "calculating")
+            state.overallCallbacks[2]({status = "ready", completed = 10})
+            equal(ns.overallProgress.completed, 10)
+        end)
+    end)
+
+    test("verified objective and location updates do not starve an overall batch", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.showOverall = true
+            ns.Adapter.IsObjectiveOnlyUpdate = function(_, index, reason) return index == 1 and reason == "objective" end
+            state:Advance(0.35)
+            for _ = 1, 10 do state.onUpdate(101, 1, "objective") end
+            state:Event("ZONE_CHANGED")
+            state:Event("PLAYER_REGEN_ENABLED")
+            state:Advance(0.7)
+            equal(state.overallRequests, 1)
+            equal(state.overallCancels, 0)
+            state.overallCallbacks[1]({status = "ready", completed = 10})
+            equal(ns.overallProgress.completed, 10)
+            state.onUpdate(101, nil, "accepted")
+            equal(ns.overallProgress.status, "calculating")
+            state:Advance(1.05)
+            equal(state.overallRequests, 2)
+        end)
+    end)
+
+    test("disabling or hiding overall progress cancels work and rejects its callback", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.showOverall = true
+            state:Advance(0.35)
+            local stale = state.overallCallbacks[1]
+            ns.settings.showOverall = false
+            ns:RequestRefresh()
+            equal(state.overallCancels, 1)
+            equal(ns.overallProgress, nil)
+            stale({status = "ready"})
+            equal(ns.overallProgress, nil)
+            state:Advance(0.7)
+            equal(state.overallRequests, 1)
+            ns.settings.showOverall = true
+            ns:RequestRefresh()
+            state:Advance(1.05)
+            equal(state.overallRequests, 2)
+            ns.settings.visible = false
+            ns:RequestRefresh()
+            equal(state.overallCancels, 2)
+            state.overallCallbacks[2]({status = "ready"})
+            equal(ns.overallProgress, nil)
+            state:Advance(1.4)
+            equal(state.overallRequests, 2)
+        end)
+    end)
+
+    test("overall requests are shared by local refreshes and follow the selected quest-count basis", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.showOverall, ns.settings.progressMode = true, "available"
+            state:Advance(0.35)
+            equal(state.overallRequests, 1)
+            equal(state.overallModes[1], "available")
+            ns:RequestRefresh(false)
+            ns:RequestRefresh(false)
+            state:Advance(0.7)
+            equal(state.overallRequests, 1)
+            state.overallCallbacks[1]({status = "ready", completed = 5})
+            ns:RequestRefresh(false)
+            state:Advance(1.05)
+            equal(ns.overallProgress.completed, 5)
+            equal(state.overallRequests, 1)
+        end)
+    end)
+
+    test("changing quest-count mode cancels stale overall totals and recalculates the selected basis", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.showOverall, ns.settings.progressMode = true, "available"
+            state:Advance(0.35)
+            local stale = state.overallCallbacks[1]
+            equal(state.overallModes[1], "available")
+            ns.settings.progressMode = "total"
+            ns:RequestRefresh()
+            equal(state.overallCancels, 1)
+            equal(ns.overallProgress.mode, "total")
+            stale({status = "ready", mode = "available", completed = 50, total = 100})
+            equal(ns.overallProgress.status, "calculating")
+            state:Advance(0.7)
+            equal(state.overallModes[2], "total")
+            state.overallCallbacks[2]({status = "ready", mode = "total", completed = 50, total = 200})
+            equal(ns.overallProgress.total, 200)
+            ns.settings.progressMode = "available"
+            -- Even a layout-driven caller cannot reuse the old basis.
+            ns:RequestRefresh(false)
+            state:Advance(1.05)
+            equal(state.overallModes[3], "available")
         end)
     end)
 

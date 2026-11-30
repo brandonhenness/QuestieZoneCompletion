@@ -2,10 +2,17 @@
 
 The repository is configured for tag-triggered GitHub and CurseForge publishing,
 with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
-The first beta, [v0.2.0-beta.5](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.5),
-is published on GitHub. The [tagged release workflow](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/44485001929)
-completed both validation and publication successfully. CurseForge accepted the
-file upload; file processing and project moderator approval remain pending.
+The first-release record below preserves the observations from 2026-11-19,
+including that upload's then-pending moderation status.
+
+## v0.2.0-beta.10 preparation
+
+Local release validation on **2026-11-30** passed **221 Lua cases and 16 Python
+cases**, Lua 5.1 syntax checks for all 17 project/test files, and ten-file package
+validation. The [authenticated CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/46387144365)
+passed before tagging. Both publishing gates remain enabled for the requested
+beta publication. The wider client matrix remains open and is disclosed in
+the versioned release notes; publication is performed by the tagged workflow.
 
 ## First-release record
 
@@ -136,7 +143,7 @@ before creating the GitHub draft, rather than silently skipping the upload.
    python tools/package.py
    lua5.1 tests/run.lua
    python -m unittest discover -s tests -p 'test_*.py' -v
-   python tools/package.py --version v0.2.0-beta.5 --output dist/QuestieZoneCompletion-v0.2.0-beta.5-forever.zip
+   python tools/package.py --version v0.2.0-beta.10 --output dist/QuestieZoneCompletion-v0.2.0-beta.10-forever.zip
    ```
 
    Lua executable names vary locally. CI additionally compiles every Lua file
@@ -144,8 +151,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 4. Commit the reviewed changes, then create and push the deliberate version tag:
 
    ```powershell
-   git tag -a v0.2.0-beta.5 -m 'Questie Zone Completion 0.2.0 beta 5'
-   git push origin v0.2.0-beta.5
+   git tag -a v0.2.0-beta.10 -m 'Questie Zone Completion 0.2.0 beta 10'
+   git push origin v0.2.0-beta.10
    ```
 
 5. Inspect Actions validation, archive contents, SHA-256 and the GitHub Release.

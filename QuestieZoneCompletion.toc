@@ -2,7 +2,7 @@
 ## Title: Questie Zone Completion
 ## Notes: Current-zone quest progress using Questie's known data.
 ## Author: Brandon Henness and contributors
-## Version: 0.2.0-beta.5
+## Version: 0.2.0-beta.10
 ## OptionalDeps: Questie, QuestieDB
 ## SavedVariablesPerCharacter: QuestieZoneCompletionDB
 ## Category: Quests
@@ -12,5 +12,8 @@
 Config.lua
 ZoneProgress.lua
 QuestieAdapter.lua
+OverallProgress.lua
+TrackerIntegration.lua
+SectionIntegration.lua
 UI.lua
 Core.lua

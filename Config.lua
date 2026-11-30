@@ -4,7 +4,7 @@ local Config = {}
 ns.Config = Config
 
 local defaults = {
-    schemaVersion = 3,
+    schemaVersion = 7,
     visible = true,
     collapsed = false,
     scale = 1,
@@ -12,6 +12,9 @@ local defaults = {
     hideComplete = false,
     progressMode = "available",
     attachToTracker = true,
+    trackerPlacement = "embedded",
+    sectionScope = "all",
+    showOverall = true,
     x = -300,
     y = 100,
 }
@@ -41,12 +44,24 @@ function Config.Initialize(saved)
     if source.progressMode == "available" or source.progressMode == "total" then
         settings.progressMode = source.progressMode
     end
+    if source.trackerPlacement == "embedded" or source.trackerPlacement == "above" then
+        settings.trackerPlacement = source.trackerPlacement
+    end
+    if source.sectionScope == "current" or source.sectionScope == "all" then
+        settings.sectionScope = source.sectionScope
+    end
+    -- Apply the new display defaults once. Independent placement and its saved
+    -- position stay independent; subsequent reloads retain schema-7 choices.
+    if not finite(source.schemaVersion) or source.schemaVersion % 1 ~= 0 or source.schemaVersion < 7 then
+        settings.sectionScope, settings.showOverall = defaults.sectionScope, defaults.showOverall
+        if settings.attachToTracker then settings.trackerPlacement = "embedded" end
+    end
     -- Version 1's opt-in scope and lock state are deliberately retired. Existing
     -- display preferences and position survive; progress is shown after migration.
     return settings
 end
 
-local nativeSettings = {}
+local nativeSettings, nativeGetters, nativeValues = {}, {}, {}
 local category
 local registrationStarted = false
 local registrationError
@@ -55,7 +70,13 @@ local refreshing = false
 function Config.RefreshControls()
     if refreshing then return end
     refreshing = true
-    for _, setting in pairs(nativeSettings) do setting:NotifyUpdate() end
+    for key, setting in pairs(nativeSettings) do
+        local value = nativeGetters[key]()
+        if value ~= nativeValues[key] then
+            nativeValues[key] = value
+            setting:NotifyUpdate()
+        end
+    end
     refreshing = false
 end
 
@@ -76,19 +97,47 @@ function Config.ToggleCollapsed()
     apply()
 end
 
-local function proxy(key, valueType, title)
+local function bindSetting(key, valueType, title, default, getter, change)
     local setting = Settings.RegisterProxySetting(category, "QuestieZoneCompletion_" .. key,
-        valueType, title, defaults[key], function() return ns.settings[key] end, function(value)
-            if type(value) ~= type(defaults[key]) then return end
-            if key == "progressMode" and value ~= "total" and value ~= "available" then return end
-            if key == "scale" then value = bounded(value, defaults.scale, 0.6, 1.8) end
-            if key == "opacity" then value = bounded(value, defaults.opacity, 0, 1) end
-            ns.settings[key] = value
+        valueType, title, default, getter, function(value)
+            if not change(value) then return end
+            -- Blizzard updates the control that invoked this setter itself.
+            -- NotifyUpdate would replay its checkbox sound a second time.
+            nativeValues[key] = getter()
             apply()
             ns:RequestRefresh()
         end)
-    nativeSettings[key] = setting
+    nativeSettings[key], nativeGetters[key], nativeValues[key] = setting, getter, getter()
     return setting
+end
+
+local function proxy(key, valueType, title)
+    return bindSetting(key, valueType, title, defaults[key], function() return ns.settings[key] end, function(value)
+            if type(value) ~= type(defaults[key]) then return end
+            if key == "progressMode" and value ~= "total" and value ~= "available" then return end
+            if key == "trackerPlacement" and value ~= "embedded" and value ~= "above" then return end
+            if key == "sectionScope" and value ~= "current" and value ~= "all" then return end
+            if key == "scale" then value = bounded(value, defaults.scale, 0.6, 1.8) end
+            if key == "opacity" then value = bounded(value, defaults.opacity, 0, 1) end
+            if ns.settings[key] == value then return end
+            ns.settings[key] = value
+            return true
+        end)
+end
+
+local function displaySetting()
+    local function getter()
+        if not ns.settings.attachToTracker then return "standalone" end
+        return ns.settings.trackerPlacement == "above" and "above" or "embedded"
+    end
+    return bindSetting("display", Settings.VarType.String, "Display", "embedded", getter, function(value)
+        if value ~= "embedded" and value ~= "above" and value ~= "standalone" then return end
+        if getter() == value then return end
+        -- Commit the compound choice before any repaint or settings callback.
+        ns.settings.attachToTracker = value ~= "standalone"
+        if value ~= "standalone" then ns.settings.trackerPlacement = value end
+        return true
+    end)
 end
 
 local function addSlider(key, title, minimum, maximum, step, tooltip, formatter)
@@ -119,26 +168,39 @@ function Config.RegisterSettings()
         -- owns the category, generated controls, layout and Settings search results.
         local layout
         category, layout = Settings.RegisterVerticalLayoutCategory("Questie Zone Completion")
-        Settings.CreateCheckbox(category, proxy("visible", Settings.VarType.Boolean, "Show widget"),
-            "Show quest progress for your current zone. Hold Ctrl and drag to move it.")
-        Settings.CreateCheckbox(category, proxy("attachToTracker", Settings.VarType.Boolean, "Attach above Questie tracker"),
-            "Keep the widget above Questie's tracker. Ctrl-drag moves the tracker and widget together. Disable to position it independently.")
-        Settings.CreateCheckbox(category, proxy("hideComplete", Settings.VarType.Boolean, "Hide when complete"),
-            "Hide when every quest included by the selected progress mode is completed.")
-
-        local mode = proxy("progressMode", Settings.VarType.String, "Progress basis")
+        Settings.CreateCheckbox(category, proxy("visible", Settings.VarType.Boolean, "Show progress"),
+            "Show quest progress. Hold Ctrl and drag to move it.")
+        Settings.CreateCheckbox(category, proxy("showOverall", Settings.VarType.Boolean, "Show overall progress"),
+            "Show unique eligible known quests across all Questie categories for this character using Quest count. Excludes repeatable, unobtainable and unconfirmed alternative quests; this is not achievement or complete world coverage.")
+        Settings.CreateDropdown(category, displaySetting(), function()
+            local options = Settings.CreateControlTextContainer()
+            options:Add("embedded", "Inside Questie", "Put progress in Questie's tracker and move them together.")
+            options:Add("above", "Above Questie", "Keep progress above Questie's tracker and move them together.")
+            options:Add("standalone", "Separate window", "Use this character's independently positioned display.")
+            return options:GetData()
+        end, "Choose where progress appears. Hold Ctrl and drag to move the display or its Questie tracker.")
+        local mode = proxy("progressMode", Settings.VarType.String, "Quest count")
         local function modeOptions()
             local options = Settings.CreateControlTextContainer()
-            options:Add("total", "All zone quests", "Include completed, in-progress, available and missing-requirement quests.")
-            options:Add("available", "Available quests", "Exclude missing-requirement quests. Progress can decrease as new quests unlock.")
+            options:Add("available", "Available quests", "Completed, in-progress and available quests; excludes unmet requirements.")
+            options:Add("total", "All eligible quests", "Also include quests with unmet requirements.")
             return options:GetData()
         end
         Settings.CreateDropdown(category, mode, modeOptions,
-            "Choose the quests represented by the bar. Repeatable and unobtainable quests are excluded in both modes.")
-        addSlider("scale", "Widget scale", 0.6, 1.8, 0.05,
-            "Adjust the widget's size.", function(value) return string.format("%.2fx", value) end)
+            "Use this quest population for the progress bars. Repeatable and unobtainable quests are excluded in both modes.")
+        local sections = proxy("sectionScope", Settings.VarType.String, "Progress bars")
+        Settings.CreateDropdown(category, sections, function()
+            local options = Settings.CreateControlTextContainer()
+            options:Add("current", "Current zone", "Show progress beneath the current zone's heading when present.")
+            options:Add("all", "All tracked categories", "Show progress for tracked zones, dungeons and profession categories with known Questie groups.")
+            return options:GetData()
+        end, "Applies inside Questie's tracker. Counts cover each full known group, including quests outside your quest log.")
+        Settings.CreateCheckbox(category, proxy("hideComplete", Settings.VarType.Boolean, "Hide completed bars"),
+            "Hide each bar when every quest included by Quest count is completed.")
+        addSlider("scale", "Scale", 0.6, 1.8, 0.05,
+            "Adjust the display's size.", function(value) return string.format("%.2fx", value) end)
         addSlider("opacity", "Background opacity", 0, 1, 0.05,
-            "Adjust background opacity when Questie's tracker background is enabled.",
+            "Adjust the separate display's background opacity. Inside tracker uses Questie's own background.",
             function(value) return string.format("%d%%", math.floor(value * 100 + 0.5)) end)
         if type(CreateSettingsButtonInitializer) == "function" then
             layout:AddInitializer(CreateSettingsButtonInitializer("Display defaults", "Reset", Config.Reset,
@@ -178,6 +240,10 @@ end
 
 function Config.HandleCommand(message)
     local command, argument = string.match(string.lower(message or ""), "^%s*(%S*)%s*(.-)%s*$")
+    local changed = false
+    local function set(key, value)
+        if ns.settings[key] ~= value then ns.settings[key], changed = value, true end
+    end
     if command == "config" then
         Config.Open()
         return
@@ -193,11 +259,11 @@ function Config.HandleCommand(message)
         if not ok then ns:Print(reason or "Questie Journey is unavailable.") end
         return
     elseif command == "" or command == "toggle" then
-        ns.settings.visible = not ns.settings.visible
+        set("visible", not ns.settings.visible)
     elseif command == "show" then
-        ns.settings.visible = true
+        set("visible", true)
     elseif command == "hide" then
-        ns.settings.visible = false
+        set("visible", false)
     elseif command == "scale" or command == "opacity" then
         local value = tonumber(argument)
         local minimum = command == "scale" and 0.6 or 0
@@ -206,22 +272,37 @@ function Config.HandleCommand(message)
             ns:Print(string.format("Use /qzc %s %.1f to %.1f.", command, minimum, maximum))
             return
         end
-        ns.settings[command] = value
-    elseif command == "complete" or command == "attach" then
+        set(command, value)
+    elseif command == "complete" or command == "attach" or command == "overall" then
         local value = switch(argument)
         if value == nil then ns:Print("Use /qzc " .. command .. " on or off."); return end
-        ns.settings[command == "complete" and "hideComplete" or "attachToTracker"] = value
+        local key = command == "complete" and "hideComplete" or command == "overall" and "showOverall" or "attachToTracker"
+        set(key, value)
     elseif command == "mode" then
         if argument ~= "total" and argument ~= "available" then
             ns:Print("Use /qzc mode total or available.")
             return
         end
-        ns.settings.progressMode = argument
+        set("progressMode", argument)
+    elseif command == "placement" then
+        if argument ~= "embedded" and argument ~= "above" then
+            ns:Print("Use /qzc placement embedded or above.")
+            return
+        end
+        set("trackerPlacement", argument)
+    elseif command == "sections" then
+        if argument ~= "current" and argument ~= "all" then
+            ns:Print("Use /qzc sections current or all.")
+            return
+        end
+        set("sectionScope", argument)
     else
         ns:Print("/qzc [show | hide | config | reset | refresh | open]")
         ns:Print("/qzc scale 0.6-1.8; opacity 0-1; complete on/off; attach on/off; mode total/available")
+        ns:Print("/qzc placement embedded/above; sections current/all; overall on/off")
         return
     end
+    if not changed then return end
     apply()
     ns:RequestRefresh()
 end

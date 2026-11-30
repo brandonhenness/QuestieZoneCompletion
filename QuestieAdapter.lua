@@ -49,8 +49,16 @@ function Adapter:Connect(onReady, onUpdate)
     return true
 end
 
-local function snapshot()
-    local zoneName = GetRealZoneText() or "Unknown zone"
+function Adapter:IsObjectiveOnlyUpdate(objectiveIndex, reason)
+    local enums = Questie and Questie.API and Questie.API.Enums
+    local triggers = enums and enums.QuestUpdateTriggerReason
+    return type(objectiveIndex) == "number" and objectiveIndex > 0 and objectiveIndex % 1 == 0
+        and type(triggers) == "table" and type(triggers.QUEST_UPDATED) == "number"
+        and reason == triggers.QUEST_UPDATED or false
+end
+
+local function snapshot(groupId, groupName, questSet)
+    local zoneName = groupName or GetRealZoneText() or "Unknown zone"
     if not Questie or not LibQuestieDB then
         return failure("unavailable", "Questie and QuestieDB are required.", zoneName)
     end
@@ -65,7 +73,6 @@ local function snapshot()
         return failure("unavailable", "The Forever character quest APIs are unavailable.", zoneName)
     end
     local journey, db = import("QuestieJourney"), import("QuestieDB")
-    local player, zones = import("QuestiePlayer"), import("ZoneDB")
     if type(journey.zoneMap) ~= "table" or type(journey.private) ~= "table"
         or type(journey.private.questsByZone) ~= "table"
         or type(journey.private.questsByZone.CategorizeQuests) ~= "function"
@@ -76,13 +83,15 @@ local function snapshot()
         or type(db.DoableStates) ~= "table" then
         error("Journey classification contract changed")
     end
-    local zoneId = player:GetCurrentZoneId()
-    if not zoneId then
-        return failure("incomplete", "The current zone could not be resolved.", zoneName)
+    local zoneId, quests = groupId, questSet
+    if quests == nil then
+        local player, zones = import("QuestiePlayer"), import("ZoneDB")
+        zoneId = groupId or player:GetCurrentZoneId()
+        if not zoneId then return failure("incomplete", "The current zone could not be resolved.", zoneName) end
+        -- Journey groups subzones and alternative dungeon areas under their parent area.
+        if groupId == nil then zoneId = zones:GetParentZoneId(zoneId) or zoneId end
+        quests = journey.zoneMap[zoneId]
     end
-    -- Journey groups subzones and alternative dungeon areas under their parent area.
-    zoneId = zones:GetParentZoneId(zoneId) or zoneId
-    local quests = journey.zoneMap[zoneId]
     if type(quests) ~= "table" or not next(quests) then
         return failure("incomplete", "Questie has no known quest group for this zone.", zoneName)
     end
@@ -167,8 +176,80 @@ function Adapter:Snapshot()
     return failure("unavailable", "Questie data could not be read. Update both addons, then /qzc refresh.")
 end
 
+function Adapter:GetGroupSnapshot(groupId, groupName)
+    if type(groupId) ~= "number" or groupId == 0 or groupId % 1 ~= 0 then
+        return failure("unavailable", "Questie's quest category could not be resolved.", groupName)
+    end
+    local ok, result = pcall(snapshot, groupId, groupName)
+    if ok then return result end
+    self.lastError = tostring(result)
+    return failure("unavailable", "Questie's quest category could not be read.", groupName)
+end
+
+-- Overall progress enumerates only Journey's already-built membership map.
+-- The map is immutable in the inspected Questie; replacement invalidates this
+-- structural cache. Character-state events invalidate the separate batch job.
+function Adapter:GetKnownQuestIds()
+    local ok, ids, source = pcall(function()
+        if not Questie or not LibQuestieDB then
+            return nil, failure("unavailable", "Questie and QuestieDB are required.", "All known quests")
+        end
+        if type(LibQuestieDB.RequireContract) ~= "function" or not LibQuestieDB.RequireContract(4) then
+            return nil, failure("unavailable", "Update QuestieDB to a version supporting contract 4.", "All known quests")
+        end
+        if not Questie.API or not Questie.API.isReady then
+            return nil, failure("waiting", "Waiting for Questie to finish initializing.", "All known quests")
+        end
+        local map = import("QuestieJourney").zoneMap
+        if type(map) ~= "table" then error("Journey membership map unavailable") end
+        if self.knownQuestIndex and self.knownQuestIndex.source == map then
+            return self.knownQuestIndex.ids, map
+        end
+        local seen, result = {}, {}
+        for groupId, members in pairs(map) do
+            if type(groupId) ~= "number" or groupId == 0 or groupId % 1 ~= 0 or type(members) ~= "table" then
+                return nil, failure("incomplete", "Some Questie categories could not be read.", "All known quests")
+            end
+            for id, included in pairs(members) do
+                if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or included ~= true then
+                    return nil, failure("incomplete", "Some Questie memberships could not be read.", "All known quests")
+                end
+                if not seen[id] then seen[id] = true; result[#result + 1] = id end
+            end
+        end
+        table.sort(result)
+        self.knownQuestIndex = {source = map, ids = result}
+        return result, map
+    end)
+    if not ok then
+        self.lastError = tostring(ids)
+        return nil, failure("unavailable", "Questie's known quests could not be read.", "All known quests")
+    end
+    return ids, source
+end
+
+-- Shares every eligibility/completion decision with the existing zone adapter.
+-- A batch is just another read-only quest set passed to Journey's classifier.
+function Adapter:GetQuestSnapshot(ids, name)
+    name = name or "All known quests"
+    local ok, result = pcall(function()
+        if type(ids) ~= "table" then error("Expected quest IDs") end
+        local quests, length, count = {}, #ids, 0
+        for index, id in pairs(ids) do
+            if type(index) ~= "number" or index < 1 or index > length or index % 1 ~= 0
+                or type(id) ~= "number" or id <= 0 or id % 1 ~= 0 then error("Malformed quest IDs") end
+            quests[id], count = true, count + 1
+        end
+        if count ~= length then error("Sparse quest IDs") end
+        return snapshot(nil, name, quests)
+    end)
+    if ok then return result end
+    self.lastError = tostring(result)
+    return failure("unavailable", "Questie's quest batch could not be read.", name)
+end
+
 -- TrackerBaseFrame owns the unprotected Questie tracker frame in the inspected
--- revision. Return an existing frame only; never create or reposition Questie UI.
+-- revision. Return an existing frame only; never force Questie initialization.
 function Adapter:GetTrackerAnchor()
     local ok, anchor = pcall(function()
         if not Questie or not Questie.API or not Questie.API.isReady
@@ -190,6 +271,167 @@ function Adapter:GetTrackerAnchor()
     return anchor
 end
 
+function Adapter:IsTrackerInteracting()
+    local ok, interacting = pcall(function()
+        local modules = QuestieLoader and QuestieLoader._modules
+        local base = type(modules) == "table" and modules.TrackerBaseFrame
+        if type(base) ~= "table" then return false end
+        local frame = base.baseFrame
+        return base.isSizing == true or base.isMoving == true
+            or (frame and (frame.isSizing == true or frame.isMoving == true)) or false
+    end)
+    return ok and interacting or false
+end
+
+-- Internal tracker surfaces used only by the optional runtime layout extension.
+-- Keep discovery here so an upstream change can disable embedding independently
+-- of progress data and the existing external attachment.
+function Adapter:GetTrackerIntegration()
+    local anchor = self:GetTrackerAnchor()
+    if not anchor then return nil end
+    local ok, context = pcall(function()
+        local tracker, base = import("QuestieTracker"), import("TrackerBaseFrame")
+        local header, quest, utils = import("TrackerHeaderFrame"), import("TrackerQuestFrame"), import("TrackerUtils")
+        local headerFrame, questFrame = header.headerFrame, quest.questFrame
+        if type(Questie.db.char) ~= "table" or type(Questie.db.char.isTrackerExpanded) ~= "boolean"
+            or not headerFrame or not questFrame or not questFrame.ScrollChildFrame
+            or type(utils.HasQuest) ~= "function" then return nil end
+        for _, target in ipairs({{tracker, "UpdateHeight"}, {tracker, "UpdateWidth"},
+            {tracker, "UpdateFormatting"}, {quest, "PositionTrackedQuestsFrame"}}) do
+            if type(target[1][target[2]]) ~= "function" then return nil end
+        end
+        return {
+            baseFrame = anchor, headerFrame = headerFrame, questFrame = questFrame,
+            tracker = tracker, base = base, header = header, quest = quest,
+            profile = Questie.db.profile, char = Questie.db.char,
+            hasQuests = function() return utils.HasQuest() end,
+        }
+    end)
+    if not ok then self.trackerError = tostring(context); return nil end
+    return context
+end
+
+-- Section rows are an optional, newer tracker surface. Older compatible
+-- trackers retain the compact current-zone summary.
+function Adapter:GetTrackerSectionContext()
+    local context = self:GetTrackerIntegration()
+    if not context then return nil end
+    local ok, result = pcall(function()
+        context.pool, context.section = import("TrackerLinePool"), import("QuestSection")
+        context.lineBuilder, context.layout = import("LineBuilder"), import("TrackerLayout")
+        context.data, context.utils = import("TrackerData"), import("TrackerUtils")
+        local required = {
+            {context.pool, "GetHighestIndex"}, {context.pool, "GetLine"},
+            {context.pool, "ResetLinesForChange"}, {context.section, "Draw"},
+            {context.lineBuilder, "AddHeader"}, {context.data, "GetQuests"},
+            {context.utils, "GetQuestGroupName"}, {context.tracker, "IsTrackedByQuestie"},
+        }
+        for _, target in ipairs(required) do
+            if type(target[1][target[2]]) ~= "function" then return nil end
+        end
+        return context
+    end)
+    if not ok then self.trackerError = tostring(result); return nil end
+    return result
+end
+
+local function journeyIndex(adapter, journey)
+    local map = journey.zoneMap
+    if type(map) ~= "table" then return nil end
+    if adapter.groupIndex and adapter.groupIndex.source == map then return adapter.groupIndex.byQuest end
+    local byQuest = {}
+    -- Index Journey's already-built groups once, never rebuild or query the
+    -- quest database on layout refreshes. Multiple memberships remain explicit.
+    for groupId, members in pairs(map) do
+        if type(groupId) == "number" and groupId ~= 0 and groupId % 1 == 0 and type(members) == "table" then
+            for questId, included in pairs(members) do
+                if included and type(questId) == "number" and questId > 0 and questId % 1 == 0 then
+                    byQuest[questId] = byQuest[questId] or {}
+                    byQuest[questId][groupId] = true
+                end
+            end
+        end
+    end
+    adapter.groupIndex = {source = map, byQuest = byQuest}
+    return byQuest
+end
+
+local function resolveGroup(ids, byQuest)
+    local candidates
+    for _, questId in ipairs(ids) do
+        local memberships = byQuest[questId]
+        if not memberships then return nil end
+        if not candidates then
+            candidates = {}
+            for groupId in pairs(memberships) do candidates[groupId] = true end
+        else
+            for groupId in pairs(candidates) do
+                if not memberships[groupId] then candidates[groupId] = nil end
+            end
+        end
+    end
+    if not candidates then return nil end
+    local first = next(candidates)
+    if first and next(candidates, first) == nil then return first end
+end
+
+function Adapter:GetTrackerSections()
+    local ok, sections = pcall(function()
+        local context = self:GetTrackerSectionContext()
+        if not context then return {} end
+        local sort = context.profile.trackerSortObjectives
+        if sort ~= "byZone" and sort ~= "byZonePlayerProximity" and sort ~= "byZonePlayerProximityReversed" then
+            return {}
+        end
+        local index = journeyIndex(self, import("QuestieJourney"))
+        if not index then return {} end
+        local count = context.pool.GetHighestIndex()
+        if type(count) ~= "number" or count < 0 or count > 1000 or count % 1 ~= 0 then return {} end
+        local result, current = {}, nil
+        for lineIndex = 1, count do
+            local line = context.pool.GetLine(lineIndex)
+            if line and line.mode == "zone" then
+                local key = line.expandZone and line.expandZone.zoneId
+                current = nil
+                if type(key) == "string" and key ~= "" then
+                    current = {key = key, line = line, index = lineIndex, groupName = key,
+                        questIds = {}, seen = {}, collapsed = context.char.collapsedZones
+                            and context.char.collapsedZones[key] == true or false}
+                    result[#result + 1] = current
+                end
+            elseif current and line and line.mode == "quest" and line.Quest then
+                local id = line.Quest.Id
+                if type(id) == "number" and id > 0 and id % 1 == 0 and not current.seen[id] then
+                    current.seen[id] = true
+                    current.questIds[#current.questIds + 1] = id
+                end
+            end
+        end
+        local tracked = context.data.GetQuests()
+        if type(tracked) ~= "table" then return {} end
+        for _, section in ipairs(result) do
+            -- Collapsed headers have no title rows. Recover membership from
+            -- Questie's cached quests using its own grouping function.
+            if section.collapsed and #section.questIds == 0 then
+                for _, quest in pairs(tracked) do
+                    local id = quest.Id
+                    if type(id) == "number" and id > 0 and id % 1 == 0
+                        and context.tracker.IsTrackedByQuestie(id)
+                        and context.utils.GetQuestGroupName(quest) == section.key and not section.seen[id] then
+                        section.seen[id] = true
+                        section.questIds[#section.questIds + 1] = id
+                    end
+                end
+            end
+            section.groupId = resolveGroup(section.questIds, index)
+            section.seen = nil
+        end
+        return result
+    end)
+    if not ok then self.trackerError = tostring(sections); return {} end
+    return sections
+end
+
 local function finite(value)
     return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
@@ -208,12 +450,16 @@ function Adapter:GetTrackerStyle()
         local profile = Questie.db.profile
         local result = {
             leftInset = 14, rightInset = 30,
+            sectionLeftInset = 10, sectionRightInset = 34,
             headerFontSize = finite(profile.trackerFontSizeHeader) and profile.trackerFontSizeHeader > 0
                 and profile.trackerFontSizeHeader <= 64 and profile.trackerFontSizeHeader or 12,
             fontSize = finite(profile.trackerFontSizeObjective) and profile.trackerFontSizeObjective > 0
                 and profile.trackerFontSizeObjective <= 64 and profile.trackerFontSizeObjective or 10,
+            zoneFontSize = finite(profile.trackerFontSizeZone) and profile.trackerFontSizeZone > 0
+                and profile.trackerFontSizeZone <= 64 and profile.trackerFontSizeZone or 12,
             outline = type(profile.trackerFontOutline) == "string" and profile.trackerFontOutline or "",
             headerColor = { 1, 0.82, 0 }, textColor = { 1, 1, 1 },
+            zoneColor = {192 / 255, 192 / 255, 192 / 255},
             backdropEnabled = profile.trackerBackdropEnabled == true,
             borderEnabled = profile.trackerBackdropEnabled == true and profile.trackerBorderEnabled == true,
             backdropColor = { 0, 0, 0, 0 }, borderColor = { 1, 1, 1, 0 },
@@ -229,6 +475,37 @@ function Adapter:GetTrackerStyle()
         end
         -- Read rendered typography first so custom font files and actual header flags match.
         local modules = QuestieLoader and QuestieLoader._modules
+        local pool = type(modules) == "table" and modules.TrackerLinePool
+        local first
+        if pool then
+            local getter = type(pool.GetFirstLine) == "function" and pool.GetFirstLine or pool.GetLine
+            if type(getter) == "function" then
+                local found, line = pcall(getter, 1)
+                if found then first = line end
+            end
+        end
+        local zoneLabel = first and first.mode == "zone" and first.label
+        if zoneLabel then
+            -- Native headers carry an inline C0C0C0 color, which can override
+            -- GetTextColor. Read that prefix without parsing localized names.
+            pcall(function()
+                if type(zoneLabel.GetFont) == "function" then
+                    local path, size, flags = zoneLabel:GetFont()
+                    if type(path) == "string" and path ~= "" then result.zoneFont = path end
+                    if finite(size) and size > 0 and size <= 64 then result.zoneFontSize = size end
+                    if type(flags) == "string" then result.zoneOutline = flags end
+                end
+                if type(zoneLabel.GetTextColor) == "function" then
+                    result.zoneColor = color(zoneLabel:GetTextColor()) or result.zoneColor
+                end
+                if type(zoneLabel.GetText) == "function" then
+                    local value = zoneLabel:GetText()
+                    local r, g, b
+                    if type(value) == "string" then r, g, b = value:match("^|c%x%x(%x%x)(%x%x)(%x%x)") end
+                    if r then result.zoneColor = {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} end
+                end
+            end)
+        end
         local header = type(modules) == "table" and modules.TrackerHeaderFrame
         local label = header and header.headerFrame and header.headerFrame.trackedQuests
             and header.headerFrame.trackedQuests.label
@@ -251,9 +528,15 @@ function Adapter:GetTrackerStyle()
                     fetched, path = pcall(media.Fetch, media, "font", profile.trackerFontHeader, true)
                     if fetched and type(path) == "string" and path ~= "" then result.headerFont = path end
                 end
+                if not result.zoneFont and type(profile.trackerFontZone) == "string" and profile.trackerFontZone ~= "" then
+                    fetched, path = pcall(media.Fetch, media, "font", profile.trackerFontZone, true)
+                    if fetched and type(path) == "string" and path ~= "" then result.zoneFont = path end
+                end
             end
         end
         result.font = result.font or result.headerFont
+        result.zoneFont = result.zoneFont or result.font
+        result.zoneOutline = result.zoneOutline or result.outline
         result.headerOutline = result.headerOutline or result.outline
         local layout = type(modules) == "table" and modules.TrackerLayout
         if layout then
@@ -264,6 +547,15 @@ function Adapter:GetTrackerStyle()
                 result.rightInset = layout.MARGIN_RIGHT
             end
         end
+        if first and type(first.GetPoint) == "function" then
+            pcall(function()
+                local point, _, relativePoint, x = first:GetPoint(1)
+                if point == "TOPLEFT" and relativePoint == "TOPLEFT" and finite(x) and x >= 0 and x <= 256 then
+                    result.sectionLeftInset = x
+                end
+            end)
+        end
+        result.sectionRightInset = math.max(0, result.leftInset + result.rightInset - result.sectionLeftInset)
         local anchor = self:GetTrackerAnchor()
         if anchor then
             if type(anchor.GetWidth) == "function" then
@@ -276,6 +568,12 @@ function Adapter:GetTrackerStyle()
             if type(anchor.GetBackdropBorderColor) == "function" then
                 result.borderColor = color(anchor:GetBackdropBorderColor()) or result.borderColor
             end
+        end
+        if result.width then
+            -- Questie grows the base while drawing, but does not revisit the
+            -- early header widths. Only its final live width and shared margins
+            -- define the content width after a resize or reset.
+            result.contentWidth = math.max(1, result.width - result.leftInset - result.rightInset)
         end
         if not result.backdropEnabled then result.backdropColor[4] = 0 end
         if not result.borderEnabled then result.borderColor[4] = 0 end

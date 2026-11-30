@@ -4,7 +4,9 @@ local UI = {}
 ns.UI = UI
 
 local DASH = "\226\128\148"
-local frame, lastProgress
+local frame, lastProgress, lastSections, lastOverall
+local sectionViews = setmetatable({}, {__mode = "k"})
+UI.sectionViews = sectionViews
 local suppressClickUntil, dragging, ignoredDrag = 0, false, false
 local tooltipKind
 local colors = {
@@ -25,11 +27,7 @@ local function font(parent, template, point, x, y)
     return result
 end
 
-local function refreshControls()
-    if ns.Config and ns.Config.RefreshControls then ns.Config.RefreshControls() end
-end
-
-local function applyStyle()
+local function applyStyle(embedded)
     if dragging then return end
     local style = ns.Adapter.GetTrackerStyle and ns.Adapter:GetTrackerStyle() or {}
     style = style or {}
@@ -37,21 +35,42 @@ local function applyStyle()
     local bodyFont = style.font or headerFont
     local headerSize = math.max(6, math.min(32, style.headerFontSize or 12))
     local bodySize = math.max(6, math.min(32, style.fontSize or 10))
-    local width = math.max(180, style.width or 284)
-    local left = math.min(width / 4, math.max(0, style.leftInset or 14))
-    local right = math.min(width / 4, math.max(0, style.rightInset or 30))
+    local scale = embedded and ns.settings.scale or 1
+    local zoneSize = math.max(6, math.min(32, style.zoneFontSize or bodySize))
+    local titleFont = embedded and (style.zoneFont or bodyFont) or bodyFont
+    local titleSize = embedded and zoneSize / scale or bodySize
+    local textSize = bodySize / scale
+    -- Embedded width is in widget units; its relative scale must not make the
+    -- section wider than the tracker that contains it.
+    local width = embedded and (style.width or 284) / ns.settings.scale or math.max(180, style.width or 284)
+    local left = math.min(width / 4, math.max(0, embedded and (style.sectionLeftInset or 10) / scale or style.leftInset or 14))
+    local right = math.min(width / 4, math.max(0, embedded and (style.sectionRightInset or 34) / scale or style.rightInset or 30))
+    if embedded then
+        left, right = math.max(0, (style.sectionLeftInset or 10) / scale), math.max(0, (style.sectionRightInset or 34) / scale)
+    end
     -- Questie's header uses a 6px icon inset, independently of body margins.
     local headerLeft = 6
-    local innerWidth = math.max(80, width - left - right)
-    local headerHeight = headerSize + 4
-    local zoneY = headerHeight + 2
-    local countY = zoneY + bodySize + 3
-    local barY = countY + bodySize + 4
-    frame.layout = {innerWidth = innerWidth, bodySize = bodySize}
-    frame:SetSize(width, ns.settings.collapsed and headerHeight or barY + 8)
+    local innerWidth = math.max(embedded and 1 or 80, width - left - right)
+    local headerHeight = embedded and 0 or headerSize + 4
+    local bodyOrigin = embedded and 0 or headerHeight + 2
+    local overallHeight = embedded and (zoneSize + 5) / scale + 4 or bodySize + 13
+    local expanded = embedded or not ns.settings.collapsed
+    local overallVisible = UI.showOverallSummary and expanded
+    local currentVisible = UI.showCurrentSummary ~= false and expanded
+    local prefix = overallVisible and (overallHeight + (currentVisible and (embedded and 4 / scale or 6) or 0)) or 0
+    local zoneY = bodyOrigin + prefix
+    local countY = embedded and zoneY or zoneY + bodySize + 3
+    local barY = embedded and zoneY + (zoneSize + 2) / scale or countY + bodySize + 4
+    frame.layout = {innerWidth = innerWidth, bodySize = textSize, embedded = embedded and true or false,
+        nativeHeading = embedded and true or false}
+    local contentHeight = currentVisible and (embedded and zoneY + overallHeight or barY + 8)
+        or overallVisible and bodyOrigin + overallHeight or headerHeight
+    frame:SetSize(width, contentHeight)
+    frame.header:SetShown(not embedded)
+    frame.settingsButton:SetShown(not embedded)
     frame.header:ClearAllPoints()
     frame.header:SetPoint("TOPLEFT", frame.settingsButton, "TOPRIGHT", 2, 0)
-    frame.header:SetSize(math.max(30, width - headerLeft - headerSize - 2 - right), headerHeight)
+    frame.header:SetSize(math.max(embedded and 1 or 30, width - headerLeft - headerSize - 2 - right), headerHeight)
     frame.header.label:SetFont(headerFont, headerSize, style.headerOutline or style.outline or "")
     frame.header.label:SetWidth(frame.header:GetWidth())
     frame.settingsButton:ClearAllPoints()
@@ -62,29 +81,53 @@ local function applyStyle()
     frame.settingsButton.texture:SetShown(icon ~= nil)
     frame.settingsButton.glyph:SetShown(icon == nil)
     if icon ~= nil then frame.settingsButton.texture:SetTexture(icon) end
-    frame.title:SetFont(bodyFont, bodySize, style.outline or "")
-    frame.count:SetFont(bodyFont, bodySize, style.outline or "")
-    frame.percent:SetFont(bodyFont, bodySize, style.outline or "")
+    frame.title:SetFont(titleFont, titleSize, embedded and (style.zoneOutline or style.outline or "") or style.outline or "")
+    frame.count:SetFont(bodyFont, textSize, style.outline or "")
+    frame.percent:SetFont(bodyFont, textSize, style.outline or "")
     local headerColor, textColor = style.headerColor or {1, 0.82, 0}, style.textColor or {1, 1, 1}
     frame.header.label:SetTextColor(headerColor[1], headerColor[2], headerColor[3])
     frame.settingsButton.glyph:SetTextColor(headerColor[1], headerColor[2], headerColor[3])
-    frame.title:SetTextColor(textColor[1], textColor[2], textColor[3])
+    local titleColor = embedded and (style.zoneColor or {0.753, 0.753, 0.753}) or textColor
+    frame.title:SetTextColor(titleColor[1], titleColor[2], titleColor[3])
     frame.count:SetTextColor(textColor[1], textColor[2], textColor[3])
     frame.percent:SetTextColor(textColor[1], textColor[2], textColor[3])
     frame.title:ClearAllPoints()
     frame.title:SetPoint("TOPLEFT", left, -zoneY)
     frame.title:SetWidth(innerWidth)
-    frame.title:SetHeight(bodySize + 2)
+    frame.title:SetHeight(titleSize + 2 / scale)
     frame.count:ClearAllPoints()
     frame.count:SetPoint("TOPLEFT", left, -countY)
-    frame.count:SetHeight(bodySize + 2)
+    frame.count:SetHeight(textSize + 2 / scale)
     frame.percent:ClearAllPoints()
     frame.percent:SetPoint("TOPRIGHT", -right, -countY)
-    frame.percent:SetHeight(bodySize + 2)
+    frame.percent:SetHeight(textSize + 2 / scale)
     frame.bar:ClearAllPoints()
     frame.bar:SetPoint("TOPLEFT", left, -barY)
-    frame.bar:SetSize(innerWidth, 5)
-    if style.backdropEnabled or style.borderEnabled then
+    frame.bar:SetSize(innerWidth, embedded and 4 or 5)
+    for _, segment in pairs(frame.bar.segments) do segment:SetHeight(embedded and 4 or 5) end
+    local overall = frame.overall
+    overall.frame:ClearAllPoints()
+    overall.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -bodyOrigin)
+    overall.frame:SetSize(width, overallHeight)
+    overall.layout = {innerWidth = innerWidth, bodySize = textSize, embedded = true, nativeHeading = embedded and true or false}
+    for _, label in ipairs({overall.title, overall.count, overall.percent}) do
+        label:SetFont(bodyFont, textSize, style.outline or "")
+        label:SetTextColor(textColor[1], textColor[2], textColor[3])
+        label:SetHeight(textSize + 2 / scale)
+    end
+    overall.title:SetFont(titleFont, titleSize, embedded and (style.zoneOutline or style.outline or "") or style.outline or "")
+    overall.title:SetTextColor(titleColor[1], titleColor[2], titleColor[3])
+    overall.title:SetHeight(titleSize + 2 / scale)
+    overall.title:ClearAllPoints()
+    overall.title:SetPoint("TOPLEFT", left, 0)
+    overall.title:SetWidth(innerWidth)
+    overall.percent:ClearAllPoints()
+    overall.percent:SetPoint("TOPRIGHT", -right, 0)
+    overall.bar:ClearAllPoints()
+    overall.bar:SetPoint("TOPLEFT", left, -(embedded and (zoneSize + 2) / scale or bodySize + 5))
+    overall.bar:SetSize(innerWidth, embedded and 4 or 5)
+    for _, segment in pairs(overall.bar.segments) do segment:SetHeight(embedded and 4 or 5) end
+    if not embedded and (style.backdropEnabled or style.borderEnabled) then
         frame:SetBackdrop({
             bgFile = style.backdropEnabled and "Interface\\Buttons\\WHITE8X8" or nil,
             edgeFile = style.borderEnabled and "Interface\\Tooltips\\UI-Tooltip-Border" or nil,
@@ -120,12 +163,20 @@ local function anchorStandalone()
     UI.attached = false
 end
 
-local function updateAnchor()
+local function updateAnchor(anchor, embed)
     if dragging then return end
-    local anchor
-    if ns.settings.attachToTracker and ns.Adapter.GetTrackerAnchor then
-        anchor = ns.Adapter:GetTrackerAnchor()
+    local integration = ns.TrackerIntegration
+    if embed and integration:Attach(frame, frame:GetHeight() * ns.settings.scale) then
+        UI.attached, UI.embedded = true, true
+        frame:SetClampedToScreen(false)
+        return
     end
+    if integration then integration:Detach() end
+    UI.embedded = false
+    frame:SetClampedToScreen(true)
+    -- A changed internal tracker contract or a tiny viewport may reject embedding.
+    -- Reapply the ordinary display geometry before using the external fallback.
+    if embed then applyStyle(false) end
     if anchor then
         -- Parenting only our frame inherits the tracker's visibility, alpha and scale.
         -- Relative anchoring follows movement without touching Questie's scripts or state.
@@ -144,10 +195,15 @@ local function hasProgress(progress)
         and integer(progress.unknown) == 0 and integer(progress.total) > 0
 end
 
-local function showTooltip(owner, kind)
+local function showTooltip(owner, kind, sectionProgress)
     owner, kind = owner or frame, kind or "progress"
     tooltipKind = kind
-    local progress = lastProgress or {}
+    local progress = sectionProgress
+    if not progress then
+        progress = kind == "overall" and (lastOverall or {status = "calculating", message = "Calculating all known quests...",
+            mode = ns.settings.progressMode})
+            or lastProgress or {}
+    end
     GameTooltip:SetOwner(owner, "ANCHOR_BOTTOMRIGHT")
     if kind == "settings" then
         GameTooltip:SetText("Open settings", 1, 0.82, 0)
@@ -156,8 +212,15 @@ local function showTooltip(owner, kind)
         GameTooltip:AddLine(ns.settings.collapsed and "Click to expand." or "Click to minimize.", 0.9, 0.9, 0.9)
         GameTooltip:AddLine("Ctrl-drag to move.", 0.65, 0.85, 1)
     else
-        GameTooltip:SetText(progress.zoneName or "Questie Zone Completion", 1, 0.82, 0)
-        if progress.completed ~= nil and progress.status ~= "waiting" and progress.status ~= "unavailable" then
+        GameTooltip:SetText(kind == "overall" and "Overall progress" or progress.zoneName or "Questie Zone Completion", 1, 0.82, 0)
+        if kind == "overall" then
+            GameTooltip:AddLine("Across all Questie categories for this character.", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine("Each quest counted once; repeatable and unobtainable quests excluded.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(progress.mode == "available" and "Available quests; missing requirements excluded."
+                or "Includes quests with missing requirements.", 0.8, 0.8, 0.8)
+        end
+        if progress.completed ~= nil and progress.status ~= "waiting" and progress.status ~= "unavailable"
+            and progress.status ~= "calculating" then
             for _, entry in ipairs({
                 {"completed", "Completed"}, {"inProgress", "In progress"},
                 {"available", "Available"}, {"missingRequirements", "Missing requirements"},
@@ -167,8 +230,10 @@ local function showTooltip(owner, kind)
                 GameTooltip:AddLine(string.format("%s: %d", label, integer(progress[key])),
                     math.min(1, color[1] + 0.22), math.min(1, color[2] + 0.22), math.min(1, color[3] + 0.22))
             end
-            GameTooltip:AddLine(progress.mode == "available" and "Available quests; missing requirements excluded." or "All zone quests.",
-                0.8, 0.8, 0.8)
+            if kind ~= "overall" then
+                GameTooltip:AddLine(progress.mode == "available" and "Available quests; missing requirements excluded." or "All eligible quests in this group.",
+                    0.8, 0.8, 0.8)
+            end
         end
         if progress.status ~= "ready" and progress.message and progress.message ~= "" then
             GameTooltip:AddLine(progress.message, 1, 0.8, 0.35, true)
@@ -183,27 +248,47 @@ local function measuredWidth(label)
     if label.GetStringWidth then return label:GetStringWidth() end
 end
 
-local function updateCount(progress, ready)
+local function updateCount(progress, ready, target)
+    target = target or frame
     local percent = ready and string.format("%d%%", math.floor(progress.percent)) or DASH
-    frame.percent:SetText(percent)
-    local layout = frame.layout or {innerWidth = 240, bodySize = 10}
-    local percentWidth = measuredWidth(frame.percent) or layout.bodySize * 3
+    target.percent:SetText(percent)
+    local layout = target.layout or {innerWidth = 240, bodySize = 10}
+    local percentWidth = measuredWidth(target.percent) or layout.bodySize * 3
     percentWidth = math.min(layout.innerWidth, math.max(1, percentWidth))
-    frame.percent:SetWidth(percentWidth)
+    target.percent:SetWidth(percentWidth)
     local availableWidth = math.max(1, layout.innerWidth - percentWidth - 8)
-    frame.count:SetWidth(availableWidth)
+    target.count:SetWidth(availableWidth)
     local full, compact
     if ready then
         compact = string.format("%d / %d", integer(progress.completed), integer(progress.total))
-        full = compact .. " completed"
+        full = layout.embedded and compact or compact .. " completed"
     else
         local hasCount = progress.completed ~= nil and progress.status ~= "waiting" and progress.status ~= "unavailable"
+            and progress.status ~= "calculating"
         compact = hasCount and string.format("%d / %s", integer(progress.completed), DASH) or DASH
+        if target == frame.overall and (progress.status == "calculating" or progress.status == "waiting") then
+            compact = "Calculating..."
+        end
         full = compact
     end
-    frame.count:SetText(full)
-    local naturalWidth = measuredWidth(frame.count)
-    if naturalWidth == nil or naturalWidth > availableWidth then frame.count:SetText(compact) end
+    target.count:SetText(full)
+    local naturalWidth = measuredWidth(target.count)
+    if naturalWidth == nil or naturalWidth > availableWidth then target.count:SetText(compact) end
+    if layout.embedded then
+        local countLimit = math.max(1, layout.innerWidth - percentWidth - 17)
+        local countWidth = math.min(availableWidth, countLimit, math.max(1, measuredWidth(target.count) or layout.bodySize * 5))
+        target.count:SetWidth(countWidth)
+        target.count:ClearAllPoints()
+        target.count:SetPoint("TOPRIGHT", target.percent, "TOPLEFT", -8, 0)
+        target.title:SetWidth(math.max(1, layout.innerWidth - countWidth - percentWidth - 16))
+        local titleWidth = measuredWidth(target.title)
+        local fits = not layout.nativeHeading or (titleWidth and naturalWidth
+            and titleWidth + naturalWidth + percentWidth + 16 <= layout.innerWidth)
+        layout.countFits = fits and true or false
+        target.count:SetShown(layout.countFits)
+        target.percent:SetShown(layout.countFits)
+        if not layout.countFits then target.title:SetWidth(layout.innerWidth) end
+    end
 end
 
 local function stopDrag(reapply)
@@ -221,26 +306,148 @@ local function stopDrag(reapply)
     if reapply ~= false then UI:ApplySettings() end
 end
 
-local function drawSegments(progress, ready)
+local function drawSegments(progress, ready, target)
     local offset, total = 0, integer(progress.total)
-    local width = frame.bar:GetWidth()
+    local bar = target or frame.bar
+    local width = bar:GetWidth()
     for _, key in ipairs({"completed", "inProgress", "available", "missingRequirements"}) do
-        local segment = frame.bar.segments[key]
+        local segment = bar.segments[key]
         local count = integer(progress[key])
         if key == "missingRequirements" and progress.mode == "available" then count = 0 end
         local segmentWidth = ready and math.min(width - offset, width * count / total) or 0
         segment:ClearAllPoints()
-        segment:SetPoint("LEFT", frame.bar, "LEFT", offset, 0)
+        segment:SetPoint("LEFT", bar, "LEFT", offset, 0)
         segment:SetWidth(math.max(0, segmentWidth))
         segment:SetShown(segmentWidth > 0)
         offset = offset + segmentWidth
     end
 end
 
+local function createBar(parent, kind)
+    local bar = CreateFrame(kind or "Frame", nil, parent)
+    bar.segments = {}
+    local track = bar:CreateTexture(nil, "BACKGROUND")
+    track:SetAllPoints()
+    track:SetColorTexture(0.12, 0.12, 0.13, 0.65)
+    for _, key in ipairs({"completed", "inProgress", "available", "missingRequirements"}) do
+        local color = colors[key]
+        local segment = bar:CreateTexture(nil, "ARTWORK")
+        segment:SetColorTexture(color[1], color[2], color[3], 1)
+        bar.segments[key] = segment
+    end
+    return bar
+end
+
+local function sectionCount(progress)
+    if hasProgress(progress) then
+        return string.format("%d / %d  %d%%", integer(progress.completed), integer(progress.total), math.floor(progress.percent))
+    end
+    if progress.completed ~= nil and progress.status ~= "waiting" and progress.status ~= "unavailable" then
+        return string.format("%d / %s", integer(progress.completed), DASH)
+    end
+    return DASH
+end
+
+local function updateSectionValues(view, progress)
+    view.progress = progress
+    view.count:SetText(sectionCount(progress))
+    drawSegments(progress, hasProgress(progress), view.bar)
+    if GameTooltip:GetOwner() == view.bar then showTooltip(view.bar, "progress", progress) end
+end
+
+local function trackerInteracting()
+    local active = ns.Adapter.IsTrackerInteracting and ns.Adapter:IsTrackerInteracting() or false
+    for _, integration in ipairs({ns.TrackerIntegration or {}, ns.SectionIntegration or {}}) do
+        -- Both integrations need to observe the active phase as well as the
+        -- falling edge, even when the raw native flags already say to pause.
+        if integration.IsInteracting and integration:IsInteracting() then active = true end
+    end
+    return active
+end
+
+local function renderSection(section, progress)
+    local line = section.line
+    local view = sectionViews[line]
+    if not view then
+        local container = CreateFrame("Frame", nil, line)
+        container:Hide()
+        view = {frame = container}
+        sectionViews[line] = view
+        view.count = font(container, "GameFontHighlightSmall", "TOPRIGHT", 0, 0)
+        view.count:SetWordWrap(false)
+        view.bar = createBar(container, "Button")
+        view.bar:EnableMouse(true)
+        view.bar:RegisterForDrag("LeftButton")
+        view.bar:RegisterForClicks("LeftButtonUp")
+        view.bar:SetScript("OnEnter", function()
+            if ns.Adapter.SetTrackerHover then ns.Adapter:SetTrackerHover(true) end
+            showTooltip(view.bar, "progress", view.progress)
+        end)
+        view.bar:SetScript("OnLeave", function()
+            if ns.Adapter.SetTrackerHover then ns.Adapter:SetTrackerHover(false) end
+            tooltipKind = nil
+            GameTooltip:Hide()
+        end)
+        view.bar:SetScript("OnClick", function()
+            if GetTime() < suppressClickUntil or IsControlKeyDown() then return end
+            if InCombatLockdown() then ns:Print("Open Questie Journey after combat."); return end
+            local ok, reason = ns.Adapter:OpenJourney()
+            if not ok then ns:Print(reason or "Questie Journey is unavailable.") end
+        end)
+        view.bar:SetScript("OnDragStart", function() if UI.StartDrag then UI.StartDrag() end end)
+        view.bar:SetScript("OnDragStop", function() if UI.EndDrag then UI.EndDrag() end end)
+        view.bar:SetScript("OnHide", function()
+            if GameTooltip:GetOwner() == view.bar then
+                tooltipKind = nil
+                GameTooltip:Hide()
+            end
+            stopDrag(false)
+        end)
+    end
+    view.section = section
+    local style = ns.Adapter.GetTrackerStyle and ns.Adapter:GetTrackerStyle() or {}
+    style = style or {}
+    local scale = ns.settings.scale
+    local bodySize = math.max(6, math.min(32, style.fontSize or 10))
+    local path = style.font or style.headerFont or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    -- Native header rows retain their draw-time widths; earlier rows can be
+    -- narrower than the final tracker. Our bars share the live content width.
+    local contentWidth = style.contentWidth
+    if not contentWidth and style.width then
+        contentWidth = style.width - (style.leftInset or 14) - (style.rightInset or 30)
+    end
+    local width = math.max(1, contentWidth or line:GetWidth())
+    local labelHeight = line.label and line.label.GetHeight and line.label:GetHeight() or bodySize + 2
+    local extra = 2 + 4 * scale + 3
+    view.frame:SetScale(scale)
+    view.frame:SetParent(line)
+    view.frame:ClearAllPoints()
+    view.frame:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
+    view.frame:SetSize(width / scale, (labelHeight + extra) / scale)
+    view.count:SetFont(path, bodySize / scale, style.outline or "")
+    local color = style.textColor or {1, 1, 1}
+    view.count:SetTextColor(color[1], color[2], color[3])
+    view.count:ClearAllPoints()
+    view.count:SetPoint("TOPRIGHT", view.frame, "TOPRIGHT", 0, 0)
+    view.count:SetHeight((labelHeight + 2) / scale)
+    view.bar:ClearAllPoints()
+    view.bar:SetPoint("TOPLEFT", view.frame, "TOPLEFT", 0, -(labelHeight + 2) / scale)
+    view.bar:SetSize(width / scale, 4)
+    for _, segment in pairs(view.bar.segments) do segment:SetHeight(4) end
+    updateSectionValues(view, progress)
+    local countWidth = measuredWidth(view.count) or bodySize * 8 / scale
+    view.count:SetWidth(countWidth)
+    local headingWidth = line.label and measuredWidth(line.label) or width
+    view.count:SetShown((headingWidth or width) + countWidth * scale + 12 <= width)
+    view.bar:SetShown(not section.collapsed)
+    return view.frame, section.collapsed and 0 or extra
+end
+
 function UI:Create()
     if frame then return end
     frame = CreateFrame("Button", "QuestieZoneCompletionWidget", UIParent, "BackdropTemplate")
     self.frame = frame
+    frame:Hide()
     frame:SetSize(284, 60)
     frame:SetFrameStrata("MEDIUM")
     frame:SetMovable(true)
@@ -273,6 +480,15 @@ function UI:Create()
         segment:SetHeight(5)
         frame.bar.segments[key] = segment
     end
+    local overall = {frame = CreateFrame("Button", nil, frame)}
+    frame.overall = overall
+    overall.frame:Hide()
+    overall.title = font(overall.frame, "GameFontHighlightSmall", "TOPLEFT", 14, 0)
+    overall.count = font(overall.frame, "GameFontHighlightSmall", "TOPRIGHT", -30, 0)
+    overall.percent = font(overall.frame, "GameFontHighlightSmall", "TOPRIGHT", -30, 0)
+    for _, label in ipairs({overall.title, overall.count, overall.percent}) do label:SetWordWrap(false) end
+    overall.bar = createBar(overall.frame)
+    for _, segment in pairs(overall.bar.segments) do segment:SetHeight(5) end
 
     local function clickAllowed()
         return GetTime() >= suppressClickUntil and not IsControlKeyDown()
@@ -313,13 +529,15 @@ function UI:Create()
         end
         stopDrag()
     end
-    for _, region in ipairs({frame, frame.header, frame.settingsButton}) do
+    self.StartDrag, self.EndDrag = startDrag, endDrag
+    for _, region in ipairs({frame, frame.header, frame.settingsButton, overall.frame}) do
         region:EnableMouse(true)
         region:RegisterForDrag("LeftButton")
         region:RegisterForClicks("LeftButtonUp")
         region:SetScript("OnDragStart", startDrag)
         region:SetScript("OnDragStop", endDrag)
-        local kind = region == frame and "progress" or (region == frame.header and "header" or "settings")
+        local kind = region == overall.frame and "overall" or region == frame and "progress"
+            or (region == frame.header and "header" or "settings")
         region:SetScript("OnEnter", function(self)
             if UI.attached and ns.Adapter.SetTrackerHover then ns.Adapter:SetTrackerHover(true) end
             UI:Render(lastProgress)
@@ -331,7 +549,7 @@ function UI:Create()
             GameTooltip:Hide()
         end)
     end
-    frame:SetScript("OnClick", function()
+    local function openJourney()
         if not clickAllowed() then return end
         if InCombatLockdown() then
             ns:Print("Open Questie Journey after combat.")
@@ -339,8 +557,11 @@ function UI:Create()
         end
         local ok, reason = ns.Adapter:OpenJourney()
         if not ok then ns:Print(reason or "Questie Journey is unavailable.") end
-    end)
+    end
+    frame:SetScript("OnClick", openJourney)
+    overall.frame:SetScript("OnClick", openJourney)
     frame.header:SetScript("OnClick", function()
+        if UI.embedded then return end
         if not clickAllowed() or InCombatLockdown() then return end
         ns.Config.ToggleCollapsed()
     end)
@@ -356,31 +577,102 @@ end
 
 function UI:ApplySettings()
     if not frame then return end
-    frame:SetScale(ns.settings.scale)
-    refreshControls()
     self:Render(lastProgress)
 end
 
-function UI:Render(progress)
+function UI:Render(progress, sections, overall)
     lastProgress = progress or lastProgress or {status = "waiting", message = "Waiting for Questie"}
+    lastSections = sections or ns.sectionProgress or lastSections or {}
+    lastOverall = ns.settings.showOverall and (overall or ns.overallProgress or lastOverall) or nil
     if not frame then return end
     progress = lastProgress
-    applyStyle()
-    updateAnchor()
-    frame.title:SetText(progress.zoneName or "Questie Zone Completion")
+    local anchor = ns.settings.attachToTracker and ns.Adapter.GetTrackerAnchor and ns.Adapter:GetTrackerAnchor()
+    if ns.settings.attachToTracker and not anchor then
+        -- Attached placement waits for Questie's ready, initialized tracker.
+        -- Do not briefly show or reposition a separate window during startup.
+        frame:Hide()
+        local owner = GameTooltip:GetOwner()
+        local ownsTooltip = owner == frame or owner == frame.header or owner == frame.settingsButton
+            or owner == frame.overall.frame
+        for _, view in pairs(sectionViews) do
+            view.frame:Hide()
+            ownsTooltip = ownsTooltip or owner == view.bar
+        end
+        if ownsTooltip then
+            tooltipKind = nil
+            GameTooltip:Hide()
+        end
+        return
+    end
     local ready = hasProgress(progress)
+    local hideComplete = ns.settings.hideComplete and ready and integer(progress.completed) == integer(progress.total)
+    local visible = ns.settings.visible and not hideComplete
+    local overallProgress = lastOverall or {status = "calculating", message = "Calculating all known quests...", mode = ns.settings.progressMode}
+    local overallReady = hasProgress(overallProgress)
+    local overallComplete = ns.settings.hideComplete and overallReady
+        and integer(overallProgress.completed) == integer(overallProgress.total)
+    local overallVisible = ns.settings.visible and ns.settings.showOverall and not overallComplete
+    local insideTracker = anchor and ns.settings.trackerPlacement == "embedded"
+    local nativeInteraction = (self.attached or self.sectionsEmbedded or anchor) and trackerInteracting()
+    local paused = nativeInteraction or ((self.embedded or self.sectionsEmbedded) and InCombatLockdown())
+    -- Questie owns its native resize/move loop, including the deferred update
+    -- after release. Only repaint values while it or combat holds geometry.
+    if not dragging and not paused then
+        frame:SetScale(ns.settings.scale)
+        local sectionMode = ns.settings.visible and insideTracker
+            and ns.SectionIntegration and ns.Adapter.GetTrackerIntegration and ns.Adapter:GetTrackerIntegration()
+        local matched, count = false, 0
+        if sectionMode then
+            matched, count = ns.SectionIntegration:Refresh(progress, lastSections, renderSection)
+        elseif ns.SectionIntegration then
+            ns.SectionIntegration:Clear()
+        end
+        self.currentSectionMatched, self.sectionCount = matched, count
+        self.sectionsEmbedded = matched or (count or 0) > 0
+        -- Inside Questie, zone/category progress belongs only to its real
+        -- tracked headings. A separate display can still summarize the zone.
+        self.showCurrentSummary, self.showOverallSummary = visible and not insideTracker, overallVisible
+        local summaries = self.showCurrentSummary or self.showOverallSummary
+        local embed = summaries and insideTracker
+            and ns.TrackerIntegration and ns.Adapter.GetTrackerIntegration and ns.Adapter:GetTrackerIntegration()
+        if insideTracker and not summaries then
+            if ns.TrackerIntegration then ns.TrackerIntegration:Detach() end
+            self.attached, self.embedded = true, true
+            frame:SetClampedToScreen(false)
+            applyStyle(true)
+        else
+            applyStyle(embed)
+            updateAnchor(anchor, embed)
+        end
+    elseif paused then
+        for _, view in pairs(sectionViews) do
+            local data = lastSections[view.section.groupId]
+                or (view.section.groupId == progress.zoneId and progress)
+            if data then updateSectionValues(view, data) end
+            if not ns.settings.visible or (data and ns.settings.hideComplete and hasProgress(data)
+                and integer(data.completed) == integer(data.total)) then view.frame:Hide() end
+        end
+    end
+    frame.title:SetText(progress.zoneName or "Questie Zone Completion")
     updateCount(progress, ready)
     drawSegments(progress, ready)
     frame.header.label:SetText(ns.settings.collapsed and "Zone Completion +" or "Zone Completion")
-    local expanded = not ns.settings.collapsed
-    frame.title:SetShown(expanded)
-    frame.count:SetShown(expanded)
-    frame.percent:SetShown(expanded)
-    frame.bar:SetShown(expanded)
-    local hideComplete = ns.settings.hideComplete and ready and integer(progress.completed) == integer(progress.total)
-    frame:SetShown(ns.settings.visible and not hideComplete)
+    frame.overall.title:SetText("Overall progress")
+    updateCount(overallProgress, overallReady, frame.overall)
+    drawSegments(overallProgress, overallReady, frame.overall.bar)
+    local expanded = self.embedded or not ns.settings.collapsed
+    local showCurrent = self.showCurrentSummary and visible and not insideTracker
+    local showOverall = self.showOverallSummary and overallVisible
+    frame.title:SetShown(expanded and showCurrent)
+    frame.count:SetShown(expanded and showCurrent and frame.layout.countFits ~= false)
+    frame.percent:SetShown(expanded and showCurrent and frame.layout.countFits ~= false)
+    frame.bar:SetShown(expanded and showCurrent)
+    frame.overall.frame:SetShown(expanded and showOverall)
+    frame:SetShown((showCurrent or showOverall) and (not self.embedded or ns.TrackerIntegration:ShouldShow()))
     local owner = GameTooltip:GetOwner()
     if tooltipKind and (owner == frame or owner == frame.header or owner == frame.settingsButton) then
         showTooltip(owner, tooltipKind)
+    elseif owner == frame.overall.frame then
+        if showOverall and expanded then showTooltip(owner, "overall", overallProgress) else GameTooltip:Hide() end
     end
 end

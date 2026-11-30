@@ -1,6 +1,8 @@
 local addonName, ns = ...
 local frame = CreateFrame("Frame")
 local pending, layoutPending, initialized, startupRetries = false, false, false, 0
+local overallDirty, overallRunning, overallGeneration = true, false, 0
+local overallMode
 local warned = {}
 
 function ns:Print(message)
@@ -14,10 +16,78 @@ local function warnOnce(message)
     end
 end
 
+local function wantsOverall()
+    return ns.settings and ns.settings.showOverall == true and ns.settings.visible ~= false
+end
+
+local function progressMode()
+    return ns.settings and ns.settings.progressMode == "available" and "available" or "total"
+end
+
+local function calculating()
+    return {status = "calculating", zoneName = "Overall progress", mode = progressMode(),
+        message = "Calculating quest progress."}
+end
+
+function ns:InvalidateOverall()
+    overallGeneration = overallGeneration + 1
+    overallDirty = true
+    if self.OverallProgress and overallRunning then self.OverallProgress:Cancel() end
+    overallRunning = false
+    if wantsOverall() then
+        local repaint = not self.overallProgress or self.overallProgress.status ~= "calculating"
+        self.overallProgress = calculating()
+        if repaint then self:RequestLayoutRefresh() end
+    else
+        self.overallProgress = nil
+    end
+end
+
+local function refreshOverall()
+    if not wantsOverall() then
+        if overallRunning and ns.OverallProgress then ns.OverallProgress:Cancel() end
+        overallRunning, overallDirty, ns.overallProgress = false, true, nil
+        return
+    end
+    local mode = progressMode()
+    if overallMode and overallMode ~= mode then ns:InvalidateOverall() end
+    if not overallDirty then return end
+    overallDirty = false
+    overallMode = mode
+    ns.overallProgress = calculating()
+    if not ns.OverallProgress then
+        ns.overallProgress = {status = "unavailable", zoneName = "Overall progress", mode = mode,
+            message = "Overall quest progress is unavailable. Update the addon and restart WoW."}
+        return
+    end
+    local generation = overallGeneration
+    overallRunning = true
+    -- One quest-count setting applies to every bar. A mode change invalidates
+    -- both an old result and any in-flight calculation before it can publish.
+    ns.OverallProgress:Request(mode, function(progress)
+        if generation ~= overallGeneration or mode ~= progressMode() or not wantsOverall() then return end
+        overallRunning = false
+        ns.overallProgress = progress
+        ns:RequestLayoutRefresh()
+    end)
+end
+
 function ns:Refresh()
     local snapshot = self.Adapter:Snapshot()
     self.progress = self.ZoneProgress.Calculate(snapshot, self.settings.progressMode)
-    self.UI:Render(self.progress)
+    self.sectionProgress = {}
+    if self.progress.zoneId then self.sectionProgress[self.progress.zoneId] = self.progress end
+    if self.settings.attachToTracker and self.settings.trackerPlacement ~= "above" and self.settings.sectionScope == "all"
+        and self.Adapter.GetTrackerSections and self.Adapter.GetGroupSnapshot then
+        for _, section in ipairs(self.Adapter:GetTrackerSections()) do
+            if section.groupId and not self.sectionProgress[section.groupId] then
+                local group = self.Adapter:GetGroupSnapshot(section.groupId, section.groupName)
+                self.sectionProgress[section.groupId] = self.ZoneProgress.Calculate(group, self.settings.progressMode)
+            end
+        end
+    end
+    refreshOverall()
+    self.UI:Render(self.progress, self.sectionProgress, self.overallProgress)
     if snapshot.status == "unavailable" then warnOnce(snapshot.message) end
     -- Bounded startup recovery for temporarily unavailable initialization; public on-ready
     -- handles arbitrarily long valid startups without a permanent polling loop.
@@ -47,13 +117,21 @@ local function connect()
     local ok, message = ns.Adapter:Connect(function()
         observeTracker()
         ns:RequestRefresh()
-    end, function() ns:RequestRefresh() end)
+    end, function(_, objectiveIndex, reason)
+        local objectiveOnly = ns.Adapter.IsObjectiveOnlyUpdate
+            and ns.Adapter:IsObjectiveOnlyUpdate(objectiveIndex, reason)
+        ns:RequestRefresh(not objectiveOnly)
+    end)
     if not ok then warnOnce(message) end
     observeTracker()
 end
 
-function ns:RequestRefresh()
-    if not initialized or pending then return end
+function ns:RequestRefresh(overallChanged)
+    if not initialized then return end
+    -- Invalidate before the debounce guard: a running batch must never publish
+    -- mixed quest state while an already-pending refresh is settling.
+    if overallChanged ~= false then self:InvalidateOverall() end
+    if pending then return end
     pending = true
     -- Fixed-window coalescing cannot starve under a continuous stream of quest events.
     C_Timer.After(0.35, function()
@@ -89,7 +167,9 @@ frame:SetScript("OnEvent", function(_, event, name)
             ns:RequestRefresh()
         end
     elseif initialized then
-        ns:RequestRefresh()
+        local overallChanged = event ~= "ZONE_CHANGED" and event ~= "ZONE_CHANGED_INDOORS"
+            and event ~= "ZONE_CHANGED_NEW_AREA" and event ~= "PLAYER_REGEN_ENABLED"
+        ns:RequestRefresh(overallChanged)
         if event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
             -- Forever can deliver turn-in events late. A second bounded read lets
             -- Questie's asynchronously maintained eligibility settle.
@@ -102,6 +182,10 @@ frame:SetScript("OnEvent", function(_, event, name)
             end
         elseif event == "PLAYER_ENTERING_WORLD" then
             connect()
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            -- Embedded geometry and scale changes wait until Questie's combat
+            -- restrictions have ended; this does not need a quest-data scan.
+            ns:RequestLayoutRefresh()
         end
     end
 end)
