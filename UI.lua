@@ -27,10 +27,97 @@ local function font(parent, template, point, x, y)
     return result
 end
 
+local function measuredWidth(label)
+    if label.GetUnboundedStringWidth then return label:GetUnboundedStringWidth() end
+    if label.GetStringWidth then return label:GetStringWidth() end
+end
+
+local function applySeparateStyle(style)
+    local padding, headerGap, sectionGap = 12, 10, 14
+    local headerFont = style.headerFont or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    local bodyFont, titleFont = style.font or headerFont, style.zoneFont or style.font or headerFont
+    local headerSize = math.max(6, math.min(32, style.headerFontSize or 12))
+    local bodySize = math.max(6, math.min(32, style.fontSize or 10))
+    local titleSize = math.max(6, math.min(32, style.zoneFontSize or bodySize))
+    local headerHeight, titleHeight, countHeight = headerSize + 2, titleSize + 2, bodySize + 2
+    local countY, barY = titleHeight + 3, titleHeight + 3 + countHeight + 6
+    local sectionHeight = barY + 4
+    frame.header.label:SetFont(headerFont, headerSize, style.headerOutline or style.outline or "")
+    -- Both header states share one width, so collapsing a large-font card does
+    -- not move its clamped screen position.
+    frame.header.label:SetText("Zone Completion +")
+    local headerTextWidth = measuredWidth(frame.header.label) or headerSize * 10
+    frame.header.label:SetText(ns.settings.collapsed and "Zone Completion +" or "Zone Completion")
+    local width = math.max(280, math.ceil(padding * 2 + headerSize + 8 + headerTextWidth))
+    local innerWidth = width - padding * 2
+    local expanded = not ns.settings.collapsed
+    local currentVisible, overallVisible = expanded and UI.showCurrentSummary, expanded and UI.showOverallSummary
+    local bodyCount = (currentVisible and 1 or 0) + (overallVisible and 1 or 0)
+    local bodyY = padding + headerHeight + headerGap
+    local height = padding * 2 + headerHeight
+    if bodyCount > 0 then height = height + headerGap + bodyCount * sectionHeight + (bodyCount - 1) * sectionGap end
+    frame.layout = {innerWidth = innerWidth, bodySize = bodySize, embedded = false, separate = true,
+        padding = padding, headerHeight = headerHeight, sectionHeight = sectionHeight}
+    frame:SetSize(width, height)
+    frame.header:Show()
+    frame.settingsButton:Show()
+    frame.settingsButton:ClearAllPoints()
+    frame.settingsButton:SetPoint("TOPLEFT", frame, "TOPLEFT", padding, -padding)
+    frame.settingsButton:SetSize(headerSize, headerHeight)
+    frame.settingsButton.glyph:SetFont(headerFont, headerSize, style.headerOutline or style.outline or "")
+    frame.settingsButton.glyph:SetSize(headerSize, headerHeight)
+    frame.settingsButton.glyph:SetTextColor(1, 0.82, 0)
+    local icon = ns.Adapter.GetTrackerIcon and ns.Adapter:GetTrackerIcon()
+    frame.settingsButton.texture:SetShown(icon ~= nil)
+    frame.settingsButton.glyph:SetShown(icon == nil)
+    if icon then frame.settingsButton.texture:SetTexture(icon) end
+    frame.header:ClearAllPoints()
+    frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", padding + headerSize + 8, -padding)
+    frame.header:SetSize(innerWidth - headerSize - 8, headerHeight)
+    frame.header.label:SetWidth(frame.header:GetWidth())
+    frame.header.label:SetHeight(headerHeight)
+    frame.header.label:SetTextColor(1, 0.82, 0)
+    local textColor = style.textColor or {1, 1, 1}
+    local function summary(target, parent, left, top)
+        target.title:SetFont(titleFont, titleSize, style.zoneOutline or style.outline or "")
+        target.title:SetTextColor(textColor[1], textColor[2], textColor[3])
+        target.title:ClearAllPoints()
+        target.title:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
+        target.title:SetSize(innerWidth, titleHeight)
+        if target.title.SetMaxLines then target.title:SetMaxLines(1) end
+        for _, label in ipairs({target.count, target.percent}) do
+            label:SetFont(bodyFont, bodySize, style.outline or "")
+            label:SetTextColor(textColor[1], textColor[2], textColor[3])
+            label:SetHeight(countHeight)
+            label:ClearAllPoints()
+        end
+        target.count:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -(top + countY))
+        target.percent:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -left, -(top + countY))
+        target.bar:ClearAllPoints()
+        target.bar:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -(top + barY))
+        target.bar:SetSize(innerWidth, 4)
+        for _, segment in pairs(target.bar.segments) do segment:SetHeight(4) end
+    end
+    local overall = frame.overall
+    overall.layout = {innerWidth = innerWidth, bodySize = bodySize, embedded = false, separate = true}
+    overall.frame:ClearAllPoints()
+    overall.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", padding, -bodyY)
+    overall.frame:SetSize(innerWidth, sectionHeight)
+    summary(overall, overall.frame, 0, 0)
+    local currentY = bodyY + (overallVisible and (sectionHeight + sectionGap) or 0)
+    summary(frame, frame, padding, currentY)
+    frame:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 8,
+        insets = {left = 2, right = 2, top = 2, bottom = 2}})
+    frame:SetBackdropColor(0.10, 0.11, 0.13, ns.settings.opacity)
+    frame:SetBackdropBorderColor(0.30, 0.32, 0.36, 0.65 * ns.settings.opacity)
+end
+
 local function applyStyle(embedded)
     if dragging then return end
     local style = ns.Adapter.GetTrackerStyle and ns.Adapter:GetTrackerStyle() or {}
     style = style or {}
+    if not ns.settings.attachToTracker then applySeparateStyle(style); return end
     local headerFont = style.headerFont or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     local bodyFont = style.font or headerFont
     local headerSize = math.max(6, math.min(32, style.headerFontSize or 12))
@@ -127,16 +214,21 @@ local function applyStyle(embedded)
     overall.bar:SetPoint("TOPLEFT", left, -(embedded and (zoneSize + 2) / scale or bodySize + 5))
     overall.bar:SetSize(innerWidth, embedded and 4 or 5)
     for _, segment in pairs(overall.bar.segments) do segment:SetHeight(embedded and 4 or 5) end
-    if not embedded and (style.backdropEnabled or style.borderEnabled) then
+    local separate = not ns.settings.attachToTracker
+    local background = not embedded and (separate or style.backdropEnabled)
+    local borderEnabled = not embedded and style.borderEnabled
+    if background or borderEnabled then
         frame:SetBackdrop({
-            bgFile = style.backdropEnabled and "Interface\\Buttons\\WHITE8X8" or nil,
-            edgeFile = style.borderEnabled and "Interface\\Tooltips\\UI-Tooltip-Border" or nil,
+            bgFile = background and "Interface\\Buttons\\WHITE8X8" or nil,
+            edgeFile = borderEnabled and "Interface\\Tooltips\\UI-Tooltip-Border" or nil,
             tile = true, edgeSize = 16,
             insets = {left = 4, right = 4, top = 4, bottom = 4},
         })
-        local bg, border = style.backdropColor or {0, 0, 0, 1}, style.borderColor or {1, 1, 1, 1}
-        frame:SetBackdropColor(bg[1], bg[2], bg[3], style.backdropEnabled and (bg[4] or 1) * ns.settings.opacity or 0)
-        frame:SetBackdropBorderColor(border[1], border[2], border[3], style.borderEnabled and (border[4] or 1) or 0)
+        local bg = separate and {0, 0, 0} or style.backdropColor or {0, 0, 0, 1}
+        local border = style.borderColor or {1, 1, 1, 1}
+        local alpha = separate and ns.settings.opacity or (bg[4] or 1)
+        frame:SetBackdropColor(bg[1], bg[2], bg[3], background and alpha or 0)
+        frame:SetBackdropBorderColor(border[1], border[2], border[3], borderEnabled and (border[4] or 1) or 0)
     else
         frame:SetBackdrop(nil)
     end
@@ -241,11 +333,6 @@ local function showTooltip(owner, kind, sectionProgress)
         GameTooltip:AddLine("Click: Quests by Zone.", 0.65, 0.85, 1)
     end
     GameTooltip:Show()
-end
-
-local function measuredWidth(label)
-    if label.GetUnboundedStringWidth then return label:GetUnboundedStringWidth() end
-    if label.GetStringWidth then return label:GetStringWidth() end
 end
 
 local function updateCount(progress, ready, target)
@@ -580,28 +667,39 @@ function UI:ApplySettings()
     self:Render(lastProgress)
 end
 
+local function hideDisplay()
+    frame:Hide()
+    local owner = GameTooltip:GetOwner()
+    local ownsTooltip = owner == frame or owner == frame.header or owner == frame.settingsButton
+        or owner == frame.overall.frame
+    for _, view in pairs(sectionViews) do
+        view.frame:Hide()
+        ownsTooltip = ownsTooltip or owner == view.bar
+    end
+    if ownsTooltip then
+        tooltipKind = nil
+        GameTooltip:Hide()
+    end
+end
+
 function UI:Render(progress, sections, overall)
     lastProgress = progress or lastProgress or {status = "waiting", message = "Waiting for Questie"}
     lastSections = sections or ns.sectionProgress or lastSections or {}
     lastOverall = ns.settings.showOverall and (overall or ns.overallProgress or lastOverall) or nil
     if not frame then return end
+    if ns.DaylightIntegration and ns.DaylightIntegration:Render(lastProgress, lastSections, lastOverall) then
+        if ns.SectionIntegration then ns.SectionIntegration:Clear() end
+        if ns.TrackerIntegration then ns.TrackerIntegration:Detach() end
+        hideDisplay()
+        self.attached, self.embedded, self.sectionsEmbedded = false, false, false
+        return
+    end
     progress = lastProgress
     local anchor = ns.settings.attachToTracker and ns.Adapter.GetTrackerAnchor and ns.Adapter:GetTrackerAnchor()
     if ns.settings.attachToTracker and not anchor then
         -- Attached placement waits for Questie's ready, initialized tracker.
         -- Do not briefly show or reposition a separate window during startup.
-        frame:Hide()
-        local owner = GameTooltip:GetOwner()
-        local ownsTooltip = owner == frame or owner == frame.header or owner == frame.settingsButton
-            or owner == frame.overall.frame
-        for _, view in pairs(sectionViews) do
-            view.frame:Hide()
-            ownsTooltip = ownsTooltip or owner == view.bar
-        end
-        if ownsTooltip then
-            tooltipKind = nil
-            GameTooltip:Hide()
-        end
+        hideDisplay()
         return
     end
     local ready = hasProgress(progress)

@@ -2,7 +2,7 @@ return function(test, equal)
     local function withCore(callback, options)
         options = options or {}
         local names = {"CreateFrame", "C_Timer", "QuestieZoneCompletionDB", "SlashCmdList",
-            "SLASH_QUESTIEZONECOMPLETION1", "print"}
+            "SLASH_QUESTIEZONECOMPLETION1", "print", "QuestieZoneCompletion", "C_AddOns"}
         local old = {}
         for _, name in ipairs(names) do old[name] = _G[name] end
         local state = {
@@ -232,6 +232,80 @@ return function(test, equal)
             state:Advance(0.8)
             equal(groups, 1)
             equal(ns.sectionProgress[-304], nil)
+        end)
+    end)
+
+    test("DaylightUI sections use shared Questie group snapshots instead of hidden native rows", function()
+        withCore(function(ns, state)
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            ns.settings.attachToTracker, ns.settings.trackerPlacement, ns.settings.sectionScope = true, "embedded", "all"
+            local selected, nativeReads, groups = true, 0, 0
+            ns.DaylightIntegration = {
+                IsSelected = function() return selected end,
+                GetSections = function() return {{groupId = -304, groupName = "Cooking"},
+                    {groupId = -304, groupName = "Alias"}, {key = "Unknown"}} end,
+            }
+            ns.Adapter.GetTrackerSections = function() nativeReads = nativeReads + 1; return {} end
+            ns.Adapter.GetGroupSnapshot = function(_, id, name)
+                groups = groups + 1
+                equal(id, -304)
+                return {status = "ready", zoneId = id, zoneName = name}
+            end
+            ns.ZoneProgress.Calculate = function(snapshot) return snapshot end
+            state:Advance(0.35)
+            equal(groups, 1)
+            equal(nativeReads, 0)
+            equal(state.lastSections[-304].zoneName, "Cooking")
+            ns:RequestLayoutRefresh()
+            state:Advance(0.45)
+            equal(groups, 1)
+            selected = false
+            ns:RequestRefresh(false)
+            state:Advance(0.8)
+            equal(nativeReads, 1)
+            equal(state.lastSections[-304], nil)
+        end)
+    end)
+
+    test("optional DaylightUI companion loads only after both external modules and tolerates nested load events", function()
+        withCore(function(ns, state)
+            local available, loads, connections = {}, 0, 0
+            _G.C_AddOns = {
+                IsAddOnLoaded = function(name) return available[name] == true end,
+                LoadAddOn = function(name)
+                    equal(name, "QuestieZoneCompletion_DaylightUI")
+                    loads = loads + 1
+                    equal(QuestieZoneCompletion, ns)
+                    ns.DaylightIntegration = {Connect = function() connections = connections + 1 end}
+                    state:Event("ADDON_LOADED", name)
+                    return true
+                end,
+            }
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            equal(loads, 0)
+            available.DaylightUI = true
+            state:Event("ADDON_LOADED", "DaylightUI")
+            equal(loads, 0)
+            available.DaylightUI_Quests = true
+            state:Event("ADDON_LOADED", "DaylightUI_Quests")
+            equal(loads, 1)
+            equal(connections > 0, true)
+            state:Event("PLAYER_ENTERING_WORLD")
+            equal(loads, 1)
+        end)
+    end)
+
+    test("disabled optional companions stay disabled and missing installs warn once", function()
+        withCore(function(_, state)
+            local reason = "DISABLED"
+            _G.C_AddOns = {IsAddOnLoaded = function() return true end,
+                LoadAddOn = function() return nil, reason end}
+            state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            equal(#state.messages, 0)
+            reason = "MISSING"
+            state:Event("ADDON_LOADED", "DaylightUI_Quests")
+            state:Event("ADDON_LOADED", "DaylightUI_Quests")
+            equal(#state.messages, 1)
         end)
     end)
 

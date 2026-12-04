@@ -29,6 +29,7 @@ return function(test, equal)
             function item:SetFont(...) self.font = {...} end
             function item:SetJustifyH() end
             function item:SetWordWrap(value) self.wordWrap = value end
+            function item:SetMaxLines(value) self.maxLines = value end
             function item:GetUnboundedStringWidth() return #(self.text or "") * ((self.font and self.font[2]) or 12) * 0.6 end
             function item:SetFrameStrata() end
             function item:SetMovable() end
@@ -118,6 +119,44 @@ return function(test, equal)
             percent = 60, unknown = 0, excluded = 12, repeatable = 8, alternatives = 1, unobtainable = 3}
     end
 
+    local function cardRectangle(item, card)
+        if item == card then return {x = 0, y = 0, w = card:GetWidth(), h = card:GetHeight()} end
+        local point = assert(item.point, "card region has no anchor")
+        local explicit = type(point[2]) == "table"
+        local parent = explicit and point[2] or item:GetParent()
+        local relative = cardRectangle(parent, card)
+        local ownAnchor, relativeAnchor = point[1], explicit and point[3] or point[1]
+        local dx, dy = explicit and point[4] or point[2], explicit and point[5] or point[3]
+        local function horizontal(anchor)
+            return anchor:find("RIGHT", 1, true) and 1 or anchor:find("LEFT", 1, true) and 0 or 0.5
+        end
+        local function vertical(anchor)
+            return anchor:find("BOTTOM", 1, true) and 1 or anchor:find("TOP", 1, true) and 0 or 0.5
+        end
+        local w, h = item:GetWidth(), item:GetHeight()
+        return {x = relative.x + relative.w * horizontal(relativeAnchor) + (dx or 0) - w * horizontal(ownAnchor),
+            y = relative.y + relative.h * vertical(relativeAnchor) - (dy or 0) - h * vertical(ownAnchor), w = w, h = h}
+    end
+
+    local function assertCardBounds(frame, equal)
+        local regions = {frame.header, frame.header.label, frame.settingsButton, frame.settingsButton.glyph}
+        if frame.title.shown then
+            for _, item in ipairs({frame.title, frame.count, frame.percent, frame.bar}) do regions[#regions + 1] = item end
+        end
+        if frame.overall.frame.shown then
+            regions[#regions + 1] = frame.overall.frame
+            for _, item in ipairs({frame.overall.title, frame.overall.count, frame.overall.percent, frame.overall.bar}) do
+                regions[#regions + 1] = item
+            end
+        end
+        for _, item in ipairs(regions) do
+            local rect = cardRectangle(item, frame)
+            equal(rect.x >= 12 - 0.001 and rect.y >= 12 - 0.001, true, "card text and bars need top/left padding")
+            equal(rect.x + rect.w <= frame:GetWidth() - 12 + 0.001, true, "card region exceeds right padding")
+            equal(rect.y + rect.h <= frame:GetHeight() - 12 + 0.001, true, "card region exceeds bottom padding")
+        end
+    end
+
     test("widget displays four progress segments with no on-screen legend", function()
         withUI(function(ns)
             ns.UI:Render(progress())
@@ -125,10 +164,10 @@ return function(test, equal)
             equal(frame.count.text, "15 / 100 completed")
             equal(frame.percent.text, "15%")
             equal(frame.legend, nil)
-            equal(frame.bar.segments.completed.width, 39)
-            equal(frame.bar.segments.inProgress.width, 57.2)
-            equal(frame.bar.segments.available.width, 33.8)
-            equal(frame.bar.segments.missingRequirements.width, 130)
+            equal(frame.bar.segments.completed.width, frame.bar:GetWidth() * 15 / 100)
+            equal(frame.bar.segments.inProgress.width, frame.bar:GetWidth() * 22 / 100)
+            equal(frame.bar.segments.available.width, frame.bar:GetWidth() * 13 / 100)
+            equal(frame.bar.segments.missingRequirements.width, frame.bar:GetWidth() * 50 / 100)
             equal(frame.unlocked, nil)
             equal(frame.scripts.OnUpdate, nil)
         end)
@@ -142,7 +181,7 @@ return function(test, equal)
             equal(frame.percent.text, "30%")
             equal(frame.bar.segments.missingRequirements.shown, false)
             equal(frame.legend, nil)
-            equal(frame.bar.segments.completed.width, 78)
+            equal(frame.bar.segments.completed.width, frame.bar:GetWidth() * 15 / 50)
             frame.scripts.OnEnter()
             local tooltip = table.concat(GameTooltip.lines, "\n")
             equal(tooltip:find("Missing requirements: 50", 1, true) ~= nil, true)
@@ -295,40 +334,247 @@ return function(test, equal)
         end)
     end)
 
-    test("widget copies Questie typography, width and transparent default instead of a separate card", function()
+    test("separate card keeps themed fonts with its own padded width and charcoal background", function()
         withUI(function(ns, control)
             local frame = ns.UI.frame
             ns.UI:Render(progress())
-            equal(frame:GetWidth(), 304)
-            equal(frame:GetHeight(), 59)
+            equal(frame:GetWidth(), 280)
+            equal(frame:GetHeight(), 93)
             equal(frame.header.label.font[1], "QuestieHeader.ttf")
             equal(frame.header.label.font[2], 14)
             equal(frame.header.label.font[3], "THICKOUTLINE")
-            equal(frame.title.font[1], "QuestieBody.ttf")
+            equal(frame.title.font[1], "QuestieZone.ttf")
             equal(frame.count.font[1], "QuestieBody.ttf")
             equal(frame.count.font[2], 12)
             equal(frame.count.font[3], "OUTLINE")
             equal(frame.header.label.color[2], 0.82)
             equal(frame.count.color[1], 0.9)
-            equal(frame.title.point[2], 14)
-            equal(frame.percent.point[2], -30)
-            equal(frame.backdrop, nil)
+            equal(frame.title.point[4], 12)
+            equal(frame.percent.point[4], -12)
+            equal(frame.backdrop.bgFile, "Interface\\Tooltips\\UI-Tooltip-Background")
+            equal(frame.backdropColor[4], 0.85)
             control.style.width = 360
             control.style.backdropEnabled, control.style.borderEnabled = true, true
             control.style.backdropColor, control.style.borderColor = {0.2, 0.3, 0.4, 0.6}, {1, 1, 1, 0.8}
             ns.settings.opacity = 0.5
             ns.UI:Render(progress())
-            equal(frame:GetWidth(), 360)
-            equal(frame.bar:GetWidth(), 316)
-            equal(frame.backdrop.bgFile, "Interface\\Buttons\\WHITE8X8")
-            equal(frame.backdrop.edgeSize, 16)
-            equal(frame.backdropColor[1], 0.2)
-            equal(frame.backdropColor[4], 0.3)
-            equal(frame.borderColor[4], 0.8)
+            equal(frame:GetWidth(), 280)
+            equal(frame.bar:GetWidth(), 256)
+            equal(frame.backdrop.bgFile, "Interface\\Tooltips\\UI-Tooltip-Background")
+            equal(frame.backdrop.edgeSize, 8)
+            equal(frame.backdropColor[1], 0.10)
+            equal(frame.backdropColor[4], 0.5)
+            equal(frame.borderColor[4], 0.65 * 0.5)
             control.style.width = 25
             ns.UI:Render(progress())
-            equal(frame:GetWidth(), 180)
-            equal(frame.bar.point[2] + frame.bar:GetWidth() <= frame:GetWidth(), true)
+            equal(frame:GetWidth(), 280)
+            equal(frame.bar.point[4] + frame.bar:GetWidth() <= frame:GetWidth() - 12, true)
+        end)
+    end)
+
+    test("separate opacity works with Questie backgrounds disabled and does not inherit its fade", function()
+        withUI(function(ns, control)
+            local frame = ns.UI.frame
+            for _, enabled in ipairs({false, true}) do
+                control.style.backdropEnabled = enabled
+                for _, nativeAlpha in ipairs({0, 0.2, 1}) do
+                    control.style.backdropColor = {0.2, 0.3, 0.4, nativeAlpha}
+                    for _, opacity in ipairs({0, 0.25, 1}) do
+                        ns.settings.opacity = opacity
+                        ns.UI:Render(progress())
+                        equal(frame.backdrop.bgFile, "Interface\\Tooltips\\UI-Tooltip-Background")
+                        equal(frame.backdropColor[1], 0.10)
+                        equal(frame.backdropColor[2], 0.11)
+                        equal(frame.backdropColor[3], 0.13)
+                        equal(frame.backdropColor[4], opacity)
+                        equal(frame.borderColor[4], 0.65 * opacity)
+                        equal(ns.settings.opacity, opacity)
+                    end
+                end
+            end
+        end)
+    end)
+
+    test("separate current-only card keeps every visible region inside its padded backdrop", function()
+        withUI(function(ns)
+            ns.UI:Render(progress("available"))
+            local frame = ns.UI.frame
+            assertCardBounds(frame, equal)
+            local title, count, percent, bar = cardRectangle(frame.title, frame), cardRectangle(frame.count, frame),
+                cardRectangle(frame.percent, frame), cardRectangle(frame.bar, frame)
+            equal(count.y >= title.y + title.h, true)
+            equal(percent.y, count.y)
+            equal(count.x + count.w < percent.x, true)
+            equal(bar.y > count.y + count.h, true)
+            equal(bar.y + bar.h, frame:GetHeight() - 12)
+            equal(bar.h, 4)
+            equal(frame.overall.frame.shown, false)
+            equal(frame.header.label:GetUnboundedStringWidth() <= frame.header:GetWidth(), true)
+        end)
+    end)
+
+    test("separate stacked summaries have matching rows and a clear gap", function()
+        withUI(function(ns)
+            ns.settings.showOverall = true
+            ns.UI:Render(progress("available"), nil, overallProgress())
+            local frame, overall = ns.UI.frame, ns.UI.frame.overall
+            assertCardBounds(frame, equal)
+            local overallTitle, overallCount = cardRectangle(overall.title, frame), cardRectangle(overall.count, frame)
+            local overallBar, currentTitle = cardRectangle(overall.bar, frame), cardRectangle(frame.title, frame)
+            equal(overall.layout.embedded, false)
+            equal(overallCount.y > overallTitle.y + overallTitle.h, true, "summary count belongs beneath its title")
+            equal(currentTitle.y - overallBar.y - overallBar.h, 14)
+            equal(overall.bar:GetWidth(), frame.bar:GetWidth())
+            equal(overall.bar:GetHeight(), frame.bar:GetHeight())
+            equal(cardRectangle(overall.percent, frame).x, cardRectangle(frame.percent, frame).x,
+                "equal percent strings share the card's right edge")
+        end)
+    end)
+
+    test("separate completion hiding reclaims unused sections without moving the surviving block", function()
+        withUI(function(ns)
+            ns.settings.showOverall, ns.settings.hideComplete = true, true
+            local current, overall = progress("available"), overallProgress()
+            current.completed, current.percent = current.total, 100
+            ns.UI:Render(current, nil, overall)
+            local frame = ns.UI.frame
+            assertCardBounds(frame, equal)
+            local firstY, oneHeight = cardRectangle(frame.overall.title, frame).y, frame:GetHeight()
+            equal(frame.title.shown, false)
+            overall.completed, overall.percent = overall.total, 100
+            ns.UI:Render(progress("available"), nil, overall)
+            assertCardBounds(frame, equal)
+            equal(frame:GetHeight(), oneHeight)
+            equal(cardRectangle(frame.title, frame).y, firstY)
+            equal(frame.overall.frame.shown, false)
+            ns.UI:Render(current, nil, overall)
+            equal(frame.shown, false)
+        end)
+    end)
+
+    test("separate collapsed card contains only its padded actionable header", function()
+        withUI(function(ns)
+            ns.settings.showOverall = true
+            ns.UI:Render(progress("available"), nil, overallProgress())
+            local frame = ns.UI.frame
+            local expandedHeight = frame:GetHeight()
+            frame.header.scripts.OnClick()
+            assertCardBounds(frame, equal)
+            equal(frame:GetHeight(), frame.layout.headerHeight + 24)
+            equal(frame:GetHeight() < expandedHeight, true)
+            equal(frame.title.shown, false)
+            equal(frame.overall.frame.shown, false)
+            frame.settingsButton.scripts.OnClick()
+            equal(ns.settingsOpens, 1)
+            equal(ns.settings.collapsed, true)
+            frame.header.scripts.OnClick()
+            assertCardBounds(frame, equal)
+            equal(frame:GetHeight(), expandedHeight)
+        end)
+    end)
+
+    test("separate large fonts and long titles stay bounded while scale moves the whole card", function()
+        withUI(function(ns, control)
+            control.style.headerFontSize, control.style.fontSize, control.style.zoneFontSize = 64, 64, 64
+            ns.settings.showOverall = true
+            local data = progress("available")
+            data.zoneName = string.rep("A long localized zone title ", 8)
+            data.completed, data.total = 12345, 67890
+            local logicalWidth, logicalHeight
+            for _, scale in ipairs({0.6, 1, 1.8}) do
+                ns.settings.scale = scale
+                control.style.width = scale * 1000
+                ns.UI:Render(data, nil, overallProgress())
+                local frame = ns.UI.frame
+                assertCardBounds(frame, equal)
+                equal(frame.header.label.font[2], 32)
+                equal(frame.title.font[2], 32)
+                equal(frame.count.font[2], 32)
+                equal(frame.title.wordWrap, false)
+                equal(frame.title.maxLines, 1)
+                equal(frame.count.text, "12345 / 67890")
+                equal(frame.header.label:GetUnboundedStringWidth() <= frame.header:GetWidth(), true)
+                equal(frame:GetWidth() > 280, true, "large themed header needs room")
+                equal(frame:GetScale(), scale)
+                if logicalWidth then equal(frame:GetWidth(), logicalWidth); equal(frame:GetHeight(), logicalHeight) end
+                logicalWidth, logicalHeight = frame:GetWidth(), frame:GetHeight()
+                local x, y = ns.settings.x, ns.settings.y
+                frame.header.scripts.OnClick()
+                assertCardBounds(frame, equal)
+                equal(frame:GetWidth(), logicalWidth, "collapse keeps the large-font card width")
+                equal(ns.settings.x, x)
+                equal(ns.settings.y, y)
+                frame.header.scripts.OnClick()
+                equal(frame:GetWidth(), logicalWidth)
+                equal(frame:GetHeight(), logicalHeight)
+            end
+        end)
+    end)
+
+    test("separate summary anchors recover after switching through Above Questie", function()
+        withUI(function(ns, control)
+            ns.settings.showOverall = true
+            ns.UI:Render(progress("available"), nil, overallProgress())
+            local tracker = control.object(UIParent)
+            ns.Adapter.GetTrackerAnchor = function() return tracker end
+            ns.settings.attachToTracker, ns.settings.trackerPlacement = true, "above"
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame.overall.layout.embedded, true)
+            equal(ns.UI.frame.overall.count.point[1], "TOPRIGHT")
+            ns.settings.attachToTracker = false
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame.overall.layout.embedded, false)
+            equal(ns.UI.frame.overall.count.point[1], "TOPLEFT")
+            assertCardBounds(ns.UI.frame, equal)
+        end)
+    end)
+
+    test("above Questie mirrors its live background and border independently of separate opacity", function()
+        withUI(function(ns, control)
+            local tracker = control.object(UIParent)
+            ns.Adapter.GetTrackerAnchor = function() return tracker end
+            ns.settings.attachToTracker, ns.settings.trackerPlacement = true, "above"
+            ns.settings.opacity = 1
+            ns.UI:Render(progress())
+            local frame = ns.UI.frame
+            equal(frame.backdrop, nil)
+            control.style.backdropEnabled, control.style.borderEnabled = true, true
+            control.style.backdropColor = {0.2, 0.3, 0.4, 0.6}
+            control.style.borderColor = {1, 0.8, 0.4, 0.8}
+            ns.settings.opacity = 0
+            ns.UI:ApplySettings()
+            equal(frame.backdropColor[1], 0.2)
+            equal(frame.backdropColor[4], 0.6)
+            equal(frame.borderColor[4], 0.8)
+            ns.settings.opacity = 1
+            ns.UI:ApplySettings()
+            equal(frame.backdropColor[4], 0.6)
+            control.style.backdropColor[4], control.style.borderColor[4] = 0.05, 0.1
+            ns.UI:ApplySettings()
+            equal(frame.backdropColor[4], 0.05)
+            equal(frame.borderColor[4], 0.1)
+            equal(tracker.backdrop, nil)
+        end)
+    end)
+
+    test("opacity styling follows the selected placement immediately across separate inside and above", function()
+        withUI(function(ns, control)
+            ns.settings.opacity = 0.4
+            ns.UI:Render(progress())
+            equal(ns.UI.frame.backdropColor[4], 0.4)
+            local tracker = control.object(UIParent)
+            ns.Adapter.GetTrackerAnchor = function() return tracker end
+            ns.Adapter.GetTrackerIntegration = function() return nil end
+            ns.settings.attachToTracker, ns.settings.trackerPlacement = true, "embedded"
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame.backdrop, nil)
+            ns.settings.trackerPlacement = "above"
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame.backdrop, nil)
+            ns.settings.attachToTracker = false
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame.backdrop.bgFile, "Interface\\Tooltips\\UI-Tooltip-Background")
+            equal(ns.UI.frame.backdropColor[4], 0.4)
         end)
     end)
 
@@ -373,6 +619,9 @@ return function(test, equal)
 
     test("narrow tracker drops completed and keeps count and percent on one line", function()
         withUI(function(ns, control)
+            local tracker = control.object(UIParent)
+            ns.Adapter.GetTrackerAnchor = function() return tracker end
+            ns.settings.attachToTracker, ns.settings.trackerPlacement = true, "above"
             local data = progress("available")
             data.completed, data.total, data.percent = 17, 52, 100 * 17 / 52
             control.style.width = 180
@@ -404,7 +653,7 @@ return function(test, equal)
             frame.header.scripts.OnClick()
             equal(ns.settings.collapsed, true)
             equal(frame.header.label.text, "Zone Completion +")
-            equal(frame:GetHeight(), 18)
+            equal(frame:GetHeight(), 40)
             equal(frame.shown, true)
             equal(frame.header.shown, true)
             equal(frame.settingsButton.shown, true)
@@ -420,7 +669,7 @@ return function(test, equal)
             equal(ns.settings.collapsed, false)
             equal(frame.bar.shown, true)
             equal(frame.title.shown, true)
-            equal(frame:GetHeight(), 59)
+            equal(frame:GetHeight(), 93)
         end)
     end)
 
@@ -990,8 +1239,8 @@ return function(test, equal)
             equal(frame.header.shown, true)
             equal(frame.header.label.font[1], control.style.headerFont)
             equal(frame.header.label.color[2], control.style.headerColor[2])
-            equal(overall.title.font[1], control.style.font)
-            equal(overall.bar:GetHeight(), 5)
+            equal(overall.title.font[1], control.style.zoneFont)
+            equal(overall.bar:GetHeight(), 4)
         end)
     end)
 
@@ -1080,16 +1329,16 @@ return function(test, equal)
             ns.UI:Render(progress("available"), nil, overallProgress())
             local frame = ns.UI.frame
             equal(frame:GetParent(), UIParent)
-            equal(frame:GetHeight(), 90)
-            equal(frame.overall.frame.point[5], -20)
-            equal(frame.title.point[3], -51)
+            equal(frame:GetHeight(), 150)
+            equal(frame.overall.frame.point[5], -38)
+            equal(frame.title.point[5], -95)
             equal(frame.header.shown, true)
             frame.header.scripts.OnClick()
-            equal(frame:GetHeight(), 18)
+            equal(frame:GetHeight(), 40)
             equal(frame.overall.frame.shown, false)
             equal(frame.title.shown, false)
             frame.header.scripts.OnClick()
-            equal(frame:GetHeight(), 90)
+            equal(frame:GetHeight(), 150)
             ns.settings.hideComplete = true
             local completeCurrent = progress("available")
             completeCurrent.completed, completeCurrent.percent = completeCurrent.total, 100
@@ -1097,14 +1346,14 @@ return function(test, equal)
             equal(frame.shown, true)
             equal(frame.title.shown, false)
             equal(frame.overall.frame.shown, true)
-            equal(frame:GetHeight(), 45)
+            equal(frame:GetHeight(), 93)
             local completeOverall = overallProgress()
             completeOverall.completed, completeOverall.percent = completeOverall.total, 100
             ns.UI:Render(progress("available"), nil, completeOverall)
             equal(frame.shown, true)
             equal(frame.title.shown, true)
             equal(frame.overall.frame.shown, false)
-            equal(frame:GetHeight(), 59)
+            equal(frame:GetHeight(), 93)
             ns.UI:Render(completeCurrent, nil, completeOverall)
             equal(frame.shown, false)
             completeOverall.status, completeOverall.unknown = "incomplete", 1
@@ -1467,6 +1716,55 @@ return function(test, equal)
             equal(integration.active, false)
             equal(frame:GetScale(), 1.5)
             equal(frame:GetParent(), UIParent)
+        end)
+    end)
+
+    test("DaylightUI ownership hides the old Questie views and hands current data to its renderer", function()
+        withUI(function(ns, control)
+            local _, top, sections, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "The Barrens")
+            sections.sections = {current}
+            ns.settings.showOverall = true
+            local data = progress()
+            ns.UI:Render(data, {[17] = data}, overallProgress())
+            local view = ns.UI.sectionViews[current.line]
+            view.bar.scripts.OnEnter()
+            local selected, renders = true, 0
+            ns.DaylightIntegration = {Render = function(_, received, groups, overall)
+                renders = renders + 1
+                equal(received, data)
+                equal(groups[17], data)
+                equal(overall.completed, 180)
+                return selected and ns.settings.attachToTracker
+            end}
+            ns.UI:ApplySettings()
+            equal(renders, 1)
+            equal(ns.UI.frame:IsVisible(), false)
+            equal(view.frame:IsVisible(), false)
+            equal(GameTooltip.shown, false)
+            equal(top.active, false)
+            equal(ns.UI.attached, false)
+            selected = false
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame:IsVisible(), true)
+            equal(view.frame:IsVisible(), true)
+            equal(top.active, true)
+            ns.settings.attachToTracker = false
+            ns.UI:ApplySettings()
+            equal(ns.UI.frame:GetParent(), UIParent)
+            equal(ns.UI.frame:IsVisible(), true)
+        end)
+    end)
+
+    test("a selected loading DaylightUI tracker never exposes the old standalone fallback", function()
+        withUI(function(ns)
+            ns.settings.attachToTracker, ns.settings.showOverall = true, true
+            ns.DaylightIntegration = {Render = function() return true end}
+            ns.Adapter.GetTrackerAnchor = function() error("Selected provider must own tracker discovery") end
+            ns.UI:Render({status = "waiting"}, {}, {status = "calculating"})
+            equal(ns.UI.frame:IsVisible(), false)
+            ns.UI:Render(progress(), {}, overallProgress())
+            equal(ns.UI.frame:IsVisible(), false)
         end)
     end)
 

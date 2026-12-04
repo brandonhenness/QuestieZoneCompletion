@@ -1,4 +1,6 @@
 local addonName, ns = ...
+-- Shared with the optional tracker companion; quest data stays in this addon.
+_G.QuestieZoneCompletion = ns
 local frame = CreateFrame("Frame")
 local pending, layoutPending, initialized, startupRetries = false, false, false, 0
 local overallDirty, overallRunning, overallGeneration = true, false, 0
@@ -78,8 +80,14 @@ function ns:Refresh()
     self.sectionProgress = {}
     if self.progress.zoneId then self.sectionProgress[self.progress.zoneId] = self.progress end
     if self.settings.attachToTracker and self.settings.trackerPlacement ~= "above" and self.settings.sectionScope == "all"
-        and self.Adapter.GetTrackerSections and self.Adapter.GetGroupSnapshot then
-        for _, section in ipairs(self.Adapter:GetTrackerSections()) do
+        and self.Adapter.GetGroupSnapshot then
+        local sections
+        if self.DaylightIntegration and self.DaylightIntegration:IsSelected() then
+            sections = self.DaylightIntegration:GetSections()
+        elseif self.Adapter.GetTrackerSections then
+            sections = self.Adapter:GetTrackerSections()
+        end
+        for _, section in ipairs(sections or {}) do
             if section.groupId and not self.sectionProgress[section.groupId] then
                 local group = self.Adapter:GetGroupSnapshot(section.groupId, section.groupName)
                 self.sectionProgress[section.groupId] = self.ZoneProgress.Calculate(group, self.settings.progressMode)
@@ -108,12 +116,28 @@ function ns:RequestLayoutRefresh()
 end
 
 local function observeTracker()
+    if ns.DaylightIntegration then ns.DaylightIntegration:Connect() end
     if ns.Adapter.ObserveTrackerLayout then
         ns.Adapter:ObserveTrackerLayout(function() ns:RequestLayoutRefresh() end)
     end
 end
 
+local optionalLoading = false
+local function loadDaylightSupport()
+    local addons = C_AddOns
+    if optionalLoading or ns.DaylightIntegration or not addons or type(addons.IsAddOnLoaded) ~= "function"
+        or type(addons.LoadAddOn) ~= "function" or not addons.IsAddOnLoaded("DaylightUI")
+        or not addons.IsAddOnLoaded("DaylightUI_Quests") then return end
+    optionalLoading = true
+    local ok, loaded, reason = pcall(addons.LoadAddOn, "QuestieZoneCompletion_DaylightUI")
+    optionalLoading = false
+    if (not ok or not loaded) and reason ~= "DISABLED" then
+        warnOnce("DaylightUI support could not load. Reinstall both Questie Zone Completion folders, then reload.")
+    end
+end
+
 local function connect()
+    loadDaylightSupport()
     local ok, message = ns.Adapter:Connect(function()
         observeTracker()
         ns:RequestRefresh()
@@ -162,7 +186,8 @@ frame:SetScript("OnEvent", function(_, event, name)
             for _, gameEvent in ipairs(events) do frame:RegisterEvent(gameEvent) end
             connect()
             ns:RequestRefresh()
-        elseif initialized and (name == "Questie" or name == "QuestieDB") then
+        elseif initialized and (name == "Questie" or name == "QuestieDB" or name == "DaylightUI"
+            or name == "DaylightUI_Quests" or name == "QuestieZoneCompletion_DaylightUI") then
             connect()
             ns:RequestRefresh()
         end

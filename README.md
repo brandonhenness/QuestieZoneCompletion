@@ -4,9 +4,9 @@
 
 A compact companion addon for **World of Warcraft: Forever**, using Questie's existing zone groups and eligibility rules.
 
-**Status:** Beta for WoW Forever. [GitHub release: v0.2.0-beta.10](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.10) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion).
+**Status:** Beta for WoW Forever. [GitHub release: v0.2.0-beta.14](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.14) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion).
 
-This beta adds progress inside Questie's tracked categories, optional overall character progress and simpler settings. Wider in-game compatibility checks remain open; see the [testing notes](docs/testing.md).
+This beta adds optional DaylightUI tracker support, compatibility with Questie 12.18's sorting controls and a compact Separate window card. It preserves saved preferences and older Questie support. The user has reported the separate display working; wider in-game and DaylightUI checks remain open. See the [testing notes](docs/testing.md).
 
 ## Features
 
@@ -24,9 +24,19 @@ This beta adds progress inside Questie's tracked categories, optional overall ch
 Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow/addons/questie), and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) supporting contract 4. Install compatible Forever builds of both dependencies separately. See [integration details](docs/questie-integration.md) for inspected versions and internal interface requirements.
 
 1. Install compatible Forever builds of both dependencies.
-2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.10) or the CurseForge project when its file is available. CurseForge uploads can require processing before distribution.
-3. Extract so the manifest is at `_forever_/Interface/AddOns/QuestieZoneCompletion/QuestieZoneCompletion.toc`.
+2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.14) or the CurseForge project when its file is available. CurseForge uploads can require processing before distribution.
+3. Extract the addon folders into `_forever_/Interface/AddOns/`. The main manifest belongs at `QuestieZoneCompletion/QuestieZoneCompletion.toc`; keep the sibling `QuestieZoneCompletion_DaylightUI` folder too if using DaylightUI.
 4. Restart the client and enable the addon at character selection.
+
+### Optional DaylightUI companion
+
+The ZIP includes a second addon folder, **`QuestieZoneCompletion_DaylightUI`**, titled **Questie Zone Completion (DaylightUI Plugin)**. Install both Questie Zone Completion folders together if you use [DaylightUI](https://github.com/dayightt/DaylightUI). The companion loads automatically when DaylightUI and its Quests module have loaded. The main addon still works with Questie alone; it does not require DaylightUI.
+
+When DaylightUI's own tracker is selected, **Display** reads **Inside DaylightUI** or **Above DaylightUI**. Inside adds bars only to existing, reliably mapped zone/category headings, plus optional Overall progress beneath the existing Quests header. Hiding zone names does not create replacement headings, and an empty tracker with its Quests header omitted has no overall bar. Above shows the current-zone and optional overall summaries above DaylightUI; Separate window keeps its existing behavior. Selecting Questie's tracker in DaylightUI returns attached progress to Questie; accept DaylightUI's reload prompt when requested so Questie can initialize its tracker.
+
+Counts still use Questie's full eligible groups and the shared Quest count setting, rather than only DaylightUI's displayed quests. Move the DaylightUI tracker with **`/dui unlock`**. Existing per-character display choices are retained without a new settings migration. See the [DaylightUI integration contract](docs/questie-integration.md#optional-daylightui-companion) and pending [client checks](docs/testing.md#daylightui-development-status).
+
+DaylightUI progress starts from its native typography. This addon's **Scale** control now changes companion text and bar thickness inside or above DaylightUI while keeping the bars within the tracker's width. Native headings and tracker size are unchanged; extra space is reserved for the scaled progress. Geometry changes wait until combat or a native zone drag ends.
 
 ## Usage
 
@@ -38,6 +48,8 @@ The settings update applies these bar defaults once to existing characters. A pr
 
 **Progress bars** chooses **All tracked categories** or **Current zone**. Inside Questie adds progress only to existing tracked native headings. The all-categories choice includes supported dungeon and profession headings such as **Cooking**; `/qzc sections all` selects it. Each count covers that full known group, including quests outside the quest log. Cooking counts quests in Questie's Cooking category, rather than profession skill points. Current zone narrows these existing headings to the player's zone; it adds nothing when that zone has no tracked heading. Unknown, ambiguous or generic sort headings receive no zone bar.
 
+Questie 12.18 separates the order of zone/category groups from the order of quests within them. Category bars follow the active zone grouping with any quest order; choosing no zone grouping leaves no category headings to extend. The compatibility fix requires no reset of this addon's preferences or edits to Questie's saved settings.
+
 Traveling to **Orgrimmar** with only Cooking and Barrens quests tracked does not add Orgrimmar progress inside Questie. The optional overall summary can still appear. Turning overall progress off leaves only eligible bars under the existing tracked headings, with no extra summary space.
 
 **Show overall progress** controls an additional summary across all known Journey categories and works in every display placement. Use `/qzc overall off` to hide it. Each quest ID counts once even if it appears in several groups. **Quest count** applies the same Available/All eligible choice to current-zone, category and overall bars. Overall progress excludes repeatables, unobtainable quests and unconfirmed exclusive alternatives; it measures the current character's known eligible quests, not achievement completion or guaranteed world coverage.
@@ -46,11 +58,13 @@ Overall data is calculated in bounded batches and refreshed when quest or eligib
 
 **Display** is one choice: **Inside Questie**, **Above Questie**, or **Separate window**. Separate window uses its saved independent position; it and Above Questie show current-zone progress even without a tracked zone heading. The slash equivalents are `/qzc placement embedded`, `/qzc placement above`, and `/qzc attach off`; use `/qzc attach on` to reattach. Inside Questie and Above Questie stay hidden until a usable Questie tracker frame is available, then attach automatically. They remain hidden if that tracker is unavailable; choose Separate window for an independent display. An attached display never flashes at the saved standalone position while Questie loads.
 
+**Separate window** uses a 280-wide card at ordinary font sizes, independent of Questie's tracker width. Its gold header contains the settings icon and collapse action; each visible progress block has a title, count/percentage row and slim bar with consistent padding. Overall progress uses the same layout when enabled. Collapse keeps only the padded header, and hidden/completed blocks leave no extra space. Your saved scale, opacity and position are retained.
+
 An available but hidden/minimized Questie tracker keeps its attached progress hidden too. Incompatible embedded geometry can place an enabled overall summary above an available tracker, but does not invent a zone summary. A missing tracked heading does not change placement. Overall counting can still show a calculating state after Questie is ready, within the selected display.
 
 Use `/qzc config` to open settings. Above-tracker and independent placement retain the **question mark** settings button and **Zone Completion** title; click that title to minimize/expand the separate display. Click the progress bar to open Journey's **Quests by Zone** tab. Navigation and movement respect combat restrictions; the selected Journey category/zone is preserved.
 
-Hover for the color legend and counts. Narrow trackers omit the word “completed” to keep the count on one line. Embedded progress shares Questie's tracker background. In above-tracker or independent placement, background opacity applies when Questie's tracker background is enabled.
+Hover for the color legend and counts. Narrow trackers omit the word “completed” to keep the count on one line. Attached progress follows the active tracker's background and fading. **Background opacity** appears only for **Separate window** and controls its charcoal background and muted border, even when Questie's background is disabled or faded out. Zero hides both card surfaces; switching placement preserves the saved opacity.
 
 | Quest count | Denominator | Behavior |
 | --- | --- | --- |
@@ -65,7 +79,7 @@ Only confirmed completions contribute to the percentage. Questie's **Available**
 | `/qzc show` / `hide` | Show or hide the widget |
 | `/qzc config` | Open Blizzard's AddOns settings category |
 | `/qzc scale 0.6–1.8` | Set scale, e.g. `/qzc scale 1.2` |
-| `/qzc opacity 0–1` | Set background opacity |
+| `/qzc opacity 0–1` | Set the saved Separate window background opacity |
 | `/qzc mode total` / `available` | Select All eligible or Available quests for every bar |
 | `/qzc attach on` / `off` | Attach to Questie's tracker or use standalone positioning |
 | `/qzc placement embedded` / `above` | Choose inside-tracker or original above-tracker placement |
@@ -85,7 +99,7 @@ Journey credits some exclusive alternatives as completed. This addon excludes un
 
 Both dependencies are required for progress; optional TOC load ordering lets the addon report a missing dependency. Reload after database updates. Current-zone automatic selection inside Journey is not supported. See [integration details](docs/questie-integration.md) and the [manual test matrix](docs/testing.md).
 
-Embedding uses Questie's internal tracker layout rather than a stable public extension API. Questie updates can require compatibility fixes. The companion addon remains separate: Questie files and quest data are not edited. The latest startup screenshot shows the preceding build's unwanted standalone loading display. The startup-display correction still requires in-game verification.
+Embedding uses Questie's internal tracker layout rather than a stable public extension API. Questie updates can require compatibility fixes. The optional DaylightUI companion also depends on checked tracker internals; its public plugin hooks do not make those internals stable. Both upstream addons remain separate, and their files and quest data are not edited. Wider DaylightUI, combat and profile-transition verification remains open in the manual test matrix.
 
 ## Development and releases
 
@@ -103,4 +117,4 @@ Report issues at [GitHub Issues](https://github.com/brandonhenness/QuestieZoneCo
 
 ## License
 
-[GNU GPL v3](LICENSE). Questie and QuestieDB remain separate projects with their own licenses and are not modified or redistributed.
+[GNU GPL v3](LICENSE), including the independently written optional companion. Questie, QuestieDB and DaylightUI remain separate projects with their own licenses and are not modified or redistributed. The companion includes no DaylightUI code, art or media; DaylightUI's [license](https://github.com/dayightt/DaylightUI/blob/56692985dd8c22f4e4fcbff29830f45384f72de5/LICENSE) permits free plugins and requires the **(DaylightUI Plugin)** title suffix.

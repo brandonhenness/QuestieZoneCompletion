@@ -14,32 +14,73 @@ return function(test, equal)
         local oldSettings, oldSlider, oldButton, oldCombat = Settings, MinimalSliderWithSteppersMixin,
             CreateSettingsButtonInitializer, InCombatLockdown
         local native = {registered = 0, categories = 0, proxies = {}, controls = {}, opened = {}, initializers = {},
-            notices = 0, sounds = 0}
+            notices = 0, sounds = 0, layout = {}, displayed = {}, repairs = 0}
+        local function initializer(data)
+            data.predicates, data.modifyPredicates = {}, {}
+            function data:AddShownPredicate(predicate) self.predicates[#self.predicates + 1] = predicate end
+            function data:AddModifyPredicate(predicate) self.modifyPredicates[#self.modifyPredicates + 1] = predicate end
+            function data:ShouldShow()
+                for _, predicate in ipairs(self.predicates) do if not predicate() then return false end end
+                return true
+            end
+            return data
+        end
+        function native:Display()
+            self.displayed = {}
+            for _, control in ipairs(self.layout) do
+                if control:ShouldShow() then self.displayed[#self.displayed + 1] = control end
+            end
+        end
+        function native:RepairDisplay()
+            if not self.isOpen then return end
+            self.repairs = self.repairs + 1
+            self:Display()
+        end
+        function native:IsDisplayed(control)
+            for _, entry in ipairs(self.displayed) do if entry == control then return true end end
+            return false
+        end
         Settings = {VarType = {Boolean = "boolean", String = "string", Number = "number"}}
         function Settings.RegisterVerticalLayoutCategory(name)
             native.categories = native.categories + 1
             native.name = name
             return {GetID = function() return 1042 end}, {
-                AddInitializer = function(_, value) native.initializers[#native.initializers + 1] = value end,
+                AddInitializer = function(_, value)
+                    native.initializers[#native.initializers + 1] = value
+                    native.layout[#native.layout + 1] = value
+                end,
             }
         end
         function Settings.RegisterAddOnCategory() native.registered = native.registered + 1 end
         function Settings.RegisterProxySetting(_, variable, kind, title, default, getter, setter)
             equal(type(default), kind)
             local setting = {kind = kind, title = title, default = default, get = getter, set = setter}
-            function setting:NotifyUpdate()
-                native.notices = native.notices + 1
+            function setting:TriggerValueChanged()
                 -- Forever's checkbox control plays its on/off sound whenever
                 -- notified, including an unchanged value (SetValue -> PlaySound).
                 if self.kind == "boolean" then native.sounds = native.sounds + 1 end
                 if native.reenter then self.set(self.get()) end
+                -- SettingsPanel's registered callback repairs the visible list
+                -- after either a native SetValue or an external NotifyUpdate.
+                native:RepairDisplay()
+            end
+            function setting:SetValue(value)
+                if self.get() ~= value then self.set(value) end
+                self:TriggerValueChanged()
+            end
+            function setting:NotifyUpdate()
+                native.notices = native.notices + 1
+                self:TriggerValueChanged()
             end
             native.proxies[variable] = setting
             return setting
         end
         for _, kind in ipairs({"Checkbox", "Dropdown", "Slider"}) do
             Settings["Create" .. kind] = function(_, setting, options, tooltip)
-                native.controls[#native.controls + 1] = {kind = kind, setting = setting, options = options, tooltip = tooltip}
+                local control = initializer({kind = kind, setting = setting, options = options, tooltip = tooltip})
+                native.controls[#native.controls + 1] = control
+                native.layout[#native.layout + 1] = control
+                return control
             end
         end
         function Settings.CreateSliderOptions(minimum, maximum, step)
@@ -53,9 +94,13 @@ return function(test, equal)
             function container:GetData() return self.values end
             return container
         end
-        function Settings.OpenToCategory(id) native.opened[#native.opened + 1] = id end
+        function Settings.OpenToCategory(id)
+            native.opened[#native.opened + 1] = id
+            native.isOpen = true
+            native:Display()
+        end
         CreateSettingsButtonInitializer = function(name, text, click, tooltip, searchable)
-            return {name = name, text = text, click = click, tooltip = tooltip, searchable = searchable}
+            return initializer({name = name, text = text, click = click, tooltip = tooltip, searchable = searchable})
         end
         MinimalSliderWithSteppersMixin = {Label = {Right = 2}}
         InCombatLockdown = function() return false end
@@ -346,6 +391,10 @@ return function(test, equal)
             equal(display.options()[1].title, "Inside Questie")
             equal(display.options()[2].title, "Above Questie")
             equal(display.options()[3].title, "Separate window")
+            ns.DaylightIntegration = {IsSelected = function() return true end}
+            equal(display.options()[1].title, "Inside DaylightUI")
+            equal(display.options()[2].title, "Above DaylightUI")
+            equal(display.options()[1].value, "embedded")
             local dropdown = native.controls[4]
             equal(dropdown.kind, "Dropdown")
             equal(dropdown.setting.title, "Quest count")
@@ -360,6 +409,112 @@ return function(test, equal)
             equal(sections.options()[1].title, "Current zone")
             equal(sections.options()[2].value, "all")
             equal(sections.options()[2].title, "All tracked categories")
+            equal(string.find(native.controls[7].tooltip, "active quest tracker", 1, true) ~= nil, true)
+            equal(string.find(native.controls[8].tooltip, "Separate window", 1, true) ~= nil, true)
+            equal(string.find(native.controls[8].tooltip, "follow the active tracker's background", 1, true) ~= nil, true)
+        end)
+    end)
+
+    test("native Display changes remove the opacity row without gaps or extra setting notifications", function()
+        for _, daylight in ipairs({false, true}) do
+            withNative(function(native)
+                local ns = fresh({schemaVersion = 7, opacity = 0.35})
+                ns.DaylightIntegration = {IsSelected = function() return daylight end}
+                equal(ns.Config.Open(), true)
+                local display = native.proxies.QuestieZoneCompletion_display
+                local opacity = native.controls[8]
+                equal(opacity:ShouldShow(), false)
+                equal(native:IsDisplayed(opacity), false)
+                equal(#native.displayed, 9)
+                equal(native.displayed[8], native.initializers[1])
+                for _, mode in ipairs({"standalone", "above", "standalone", "embedded", "standalone", "above", "embedded"}) do
+                    display:SetValue(mode)
+                    local separate = mode == "standalone"
+                    equal(opacity:ShouldShow(), separate)
+                    equal(native:IsDisplayed(opacity), separate)
+                    equal(#native.displayed, separate and 10 or 9)
+                    equal(native.displayed[8], separate and opacity or native.initializers[1])
+                    equal(ns.settings.opacity, 0.35)
+                end
+                equal(ns.applications, 7)
+                equal(ns.refreshes, 7)
+                equal(native.repairs, 7)
+                equal(native.notices, 0)
+                equal(native.sounds, 0)
+                for _ = 1, 5 do ns.Config.RefreshControls() end
+                equal(native.repairs, 7)
+                equal(native.notices, 0)
+                equal(native.sounds, 0)
+            end)
+        end
+    end)
+
+    test("slash placement changes preserve hidden opacity and repair the open native list immediately", function()
+        withNative(function(native)
+            local ns = fresh({schemaVersion = 7, attachToTracker = false, trackerPlacement = "above", opacity = 0.35})
+            ns.Config.Open()
+            native.reenter = true
+            local opacity = native.controls[8]
+            equal(native:IsDisplayed(opacity), true)
+            ns.Config.HandleCommand("placement embedded")
+            equal(native:IsDisplayed(opacity), true)
+            equal(native.notices, 0)
+            ns.Config.HandleCommand("attach on")
+            equal(native:IsDisplayed(opacity), false)
+            equal(native.repairs, 1)
+            ns.Config.HandleCommand("placement above")
+            equal(native:IsDisplayed(opacity), false)
+            equal(native.repairs, 2)
+            ns.Config.HandleCommand("opacity 0.45")
+            equal(native:IsDisplayed(opacity), false)
+            equal(ns.settings.opacity, 0.45)
+            ns.Config.HandleCommand("attach off")
+            equal(native:IsDisplayed(opacity), true)
+            equal(native.proxies.QuestieZoneCompletion_opacity.get(), 0.45)
+            equal(native.repairs, 4)
+            equal(native.notices, 4)
+            equal(native.sounds, 0)
+            local applications, refreshes = ns.applications, ns.refreshes
+            for _ = 1, 4 do
+                ns.Config.HandleCommand("attach off")
+                ns.Config.HandleCommand("opacity 0.45")
+                ns.Config.RefreshControls()
+            end
+            equal(ns.applications, applications)
+            equal(ns.refreshes, refreshes)
+            equal(native.repairs, 4)
+            equal(native.notices, 4)
+            equal(native.sounds, 0)
+        end)
+    end)
+
+    test("reset removes separate opacity controls and reopening evaluates saved display without synchronization sounds", function()
+        withNative(function(native)
+            local ns = fresh({schemaVersion = 7, attachToTracker = false, opacity = 0.4})
+            ns.Config.Open()
+            local opacity = native.controls[8]
+            equal(native:IsDisplayed(opacity), true)
+            native.initializers[1].click()
+            equal(native:IsDisplayed(opacity), false)
+            equal(#native.displayed, 9)
+            equal(ns.settings.opacity, 0.85)
+            equal(native.notices, 2)
+            equal(native.sounds, 0)
+            equal(ns.applications, 1)
+            equal(ns.refreshes, 1)
+            native.isOpen = false
+            ns.Config.HandleCommand("attach off")
+            ns.Config.HandleCommand("opacity 0.25")
+            ns.Config.Open()
+            equal(native:IsDisplayed(opacity), true)
+            equal(ns.settings.opacity, 0.25)
+            equal(native.notices, 4)
+            equal(native.sounds, 0)
+            ns.Config.HandleCommand("reset")
+            equal(native:IsDisplayed(opacity), false)
+            equal(ns.settings.opacity, 0.85)
+            equal(native.notices, 6)
+            equal(native.sounds, 0)
         end)
     end)
 

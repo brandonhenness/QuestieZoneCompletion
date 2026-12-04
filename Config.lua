@@ -144,7 +144,7 @@ local function addSlider(key, title, minimum, maximum, step, tooltip, formatter)
     local setting = proxy(key, Settings.VarType.Number, title)
     local options = Settings.CreateSliderOptions(minimum, maximum, step)
     options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, formatter)
-    Settings.CreateSlider(category, setting, options, tooltip)
+    return Settings.CreateSlider(category, setting, options, tooltip)
 end
 
 function Config.RegisterSettings()
@@ -169,16 +169,17 @@ function Config.RegisterSettings()
         local layout
         category, layout = Settings.RegisterVerticalLayoutCategory("Questie Zone Completion")
         Settings.CreateCheckbox(category, proxy("visible", Settings.VarType.Boolean, "Show progress"),
-            "Show quest progress. Hold Ctrl and drag to move it.")
+            "Show quest progress in the chosen display.")
         Settings.CreateCheckbox(category, proxy("showOverall", Settings.VarType.Boolean, "Show overall progress"),
             "Show unique eligible known quests across all Questie categories for this character using Quest count. Excludes repeatable, unobtainable and unconfirmed alternative quests; this is not achievement or complete world coverage.")
         Settings.CreateDropdown(category, displaySetting(), function()
             local options = Settings.CreateControlTextContainer()
-            options:Add("embedded", "Inside Questie", "Put progress in Questie's tracker and move them together.")
-            options:Add("above", "Above Questie", "Keep progress above Questie's tracker and move them together.")
+            local tracker = ns.DaylightIntegration and ns.DaylightIntegration:IsSelected() and "DaylightUI" or "Questie"
+            options:Add("embedded", "Inside " .. tracker, "Put progress inside the active quest tracker.")
+            options:Add("above", "Above " .. tracker, "Keep progress above the active quest tracker.")
             options:Add("standalone", "Separate window", "Use this character's independently positioned display.")
             return options:GetData()
-        end, "Choose where progress appears. Hold Ctrl and drag to move the display or its Questie tracker.")
+        end, "Use DaylightUI's tracker when it is active, otherwise Questie's. Move DaylightUI with /dui unlock; hold Ctrl and drag to move Questie or the separate display.")
         local mode = proxy("progressMode", Settings.VarType.String, "Quest count")
         local function modeOptions()
             local options = Settings.CreateControlTextContainer()
@@ -194,14 +195,23 @@ function Config.RegisterSettings()
             options:Add("current", "Current zone", "Show progress beneath the current zone's heading when present.")
             options:Add("all", "All tracked categories", "Show progress for tracked zones, dungeons and profession categories with known Questie groups.")
             return options:GetData()
-        end, "Applies inside Questie's tracker. Counts cover each full known group, including quests outside your quest log.")
+        end, "Applies inside the active quest tracker. Counts cover each full known group, including quests outside your quest log.")
         Settings.CreateCheckbox(category, proxy("hideComplete", Settings.VarType.Boolean, "Hide completed bars"),
             "Hide each bar when every quest included by Quest count is completed.")
         addSlider("scale", "Scale", 0.6, 1.8, 0.05,
-            "Adjust the display's size.", function(value) return string.format("%.2fx", value) end)
-        addSlider("opacity", "Background opacity", 0, 1, 0.05,
-            "Adjust the separate display's background opacity. Inside tracker uses Questie's own background.",
+            "Adjust progress display size in the separate window or active quest tracker.",
+            function(value) return string.format("%.2fx", value) end)
+        local opacity = addSlider("opacity", "Background opacity", 0, 1, 0.05,
+            "Adjust the Separate window background opacity. Attached displays follow the active tracker's background.",
             function(value) return string.format("%d%%", math.floor(value * 100 + 0.5)) end)
+        local function separateWindow() return not ns.settings.attachToTracker end
+        if opacity and type(opacity.AddShownPredicate) == "function" then
+            -- Forever's Settings list removes hidden initializers and repairs its
+            -- layout on native value changes or our changed-value NotifyUpdate.
+            opacity:AddShownPredicate(separateWindow)
+        elseif opacity and type(opacity.AddModifyPredicate) == "function" then
+            opacity:AddModifyPredicate(separateWindow)
+        end
         if type(CreateSettingsButtonInitializer) == "function" then
             layout:AddInitializer(CreateSettingsButtonInitializer("Display defaults", "Reset", Config.Reset,
                 "Restore this character's display, progress mode and position defaults.", true))

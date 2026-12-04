@@ -15,6 +15,9 @@ from pathlib import Path, PurePosixPath
 
 ADDON = "QuestieZoneCompletion"
 TOC = f"{ADDON}.toc"
+COMPANION = "QuestieZoneCompletion_DaylightUI"
+COMPANION_TOC = f"{COMPANION}/{COMPANION}.toc"
+MANIFESTS = {TOC, COMPANION_TOC}
 INTERFACE = "16001"
 SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta)\.([1-9]\d*))?\Z")
 
@@ -26,10 +29,10 @@ def release_type(version: str) -> str:
     return match.group(4) or "release"
 
 
-def read_manifest(root: Path) -> tuple[dict[str, str], list[str]]:
+def read_manifest(root: Path, toc: str = TOC) -> tuple[dict[str, str], list[str]]:
     metadata: dict[str, str] = {}
     files: list[str] = []
-    for line in (root / TOC).read_text(encoding="utf-8-sig").splitlines():
+    for line in (root / toc).read_text(encoding="utf-8-sig").splitlines():
         if line.startswith("##"):
             key, sep, value = line[2:].partition(":")
             if sep:
@@ -48,6 +51,10 @@ def read_manifest(root: Path) -> tuple[dict[str, str], list[str]]:
     return metadata, files
 
 
+def dependencies(metadata: dict[str, str], keys: tuple[str, ...]) -> set[str]:
+    return {part.strip() for key in keys for part in metadata.get(key, "").split(",") if part.strip()}
+
+
 def validate_source(root: Path) -> list[str]:
     metadata, files = read_manifest(root)
     if metadata.get("Interface") != INTERFACE:
@@ -55,36 +62,69 @@ def validate_source(root: Path) -> list[str]:
     if not metadata.get("Title") or not files:
         raise ValueError("TOC requires a title and runtime files")
     release_type(metadata.get("Version", ""))
-    dependencies = set()
-    for key in ("Dependencies", "RequiredDeps", "OptionalDeps"):
-        dependencies.update(part.strip() for part in metadata.get(key, "").split(","))
-    if not {"Questie", "QuestieDB"}.issubset(dependencies):
+    ordering = dependencies(metadata, ("Dependencies", "RequiredDeps", "OptionalDeps"))
+    if not {"Questie", "QuestieDB"}.issubset(ordering):
         raise ValueError("Manifest must declare Questie and QuestieDB load ordering")
+    if COMPANION in ordering or any(PurePosixPath(name).parts[0] == COMPANION for name in files):
+        raise ValueError("The main addon must not load or depend on its optional companion")
     if not metadata.get("SavedVariablesPerCharacter"):
         raise ValueError("Expected per-character settings declaration")
     if files[-1] != "Core.lua":
         raise ValueError("Core.lua must load after the modules it initializes")
-    allowed = sorted([TOC, "LICENSE", *files])
+    allowed = [TOC, "LICENSE", *files]
+    companion = root / COMPANION
+    if companion.exists() or companion.is_symlink():
+        if companion.is_symlink() or not companion.is_dir() or not companion.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Invalid or linked optional companion directory")
+        if not (root / COMPANION_TOC).is_file():
+            raise ValueError("Missing optional companion manifest")
+        companion_metadata, companion_files = read_manifest(companion, f"{COMPANION}.toc")
+        if companion_metadata.get("Interface") != INTERFACE:
+            raise ValueError("Companion must use the verified Forever interface")
+        if companion_metadata.get("Title") != "Questie Zone Completion (DaylightUI Plugin)":
+            raise ValueError("Companion requires its DaylightUI Plugin title")
+        if companion_metadata.get("Version") != metadata["Version"]:
+            raise ValueError("Companion version must match the main addon")
+        release_type(companion_metadata.get("Version", ""))
+        required = dependencies(companion_metadata, ("Dependencies", "RequiredDeps"))
+        if required != {ADDON, "DaylightUI", "DaylightUI_Quests"}:
+            raise ValueError("Companion requires the main addon and both DaylightUI dependencies")
+        if companion_metadata.get("LoadOnDemand") != "1":
+            raise ValueError("Companion must load on demand")
+        if companion_files != ["DaylightIntegration.lua"]:
+            raise ValueError("Companion must load only DaylightIntegration.lua")
+        if (companion_metadata.get("Category", "DaylightUI Plugins") != "DaylightUI Plugins"
+                or companion_metadata.get("Group", COMPANION) != COMPANION):
+            raise ValueError("Companion category or group is invalid")
+        allowed.extend([COMPANION_TOC, f"{COMPANION}/LICENSE", f"{COMPANION}/DaylightIntegration.lua"])
+    allowed.sort()
     for name in allowed:
         path = root / name
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"Missing, linked, or out-of-tree runtime file: {name}")
         if not path.read_bytes():
             raise ValueError(f"Empty runtime file: {name}")
+    if COMPANION_TOC in allowed and runtime_bytes(root, f"{COMPANION}/LICENSE") != runtime_bytes(root, "LICENSE"):
+        raise ValueError("Companion must carry this project's license")
     return allowed
+
+
+def archive_path(source_path: str) -> str:
+    """The optional addon installs beside the main addon, not beneath it."""
+    return source_path if source_path.startswith(f"{COMPANION}/") else f"{ADDON}/{source_path}"
 
 
 def runtime_bytes(root: Path, name: str, version: str | None = None) -> bytes:
     # Normalize checkout line endings so Windows and Linux produce the same ZIP.
     data = (root / name).read_bytes().replace(b"\r\n", b"\n")
-    if name == TOC and version:
+    if name in MANIFESTS and version:
         release_type(version)
         data = re.sub(rb"(?m)^## Version:.*$", f"## Version: {version.removeprefix('v')}".encode(), data)
     return data
 
 
 def validate_zip(archive: Path, root: Path, version: str | None = None, *, stamp_version: bool = False) -> dict[str, bytes]:
-    expected = {f"{ADDON}/{name}": name for name in validate_source(root)}
+    expected = {archive_path(name): name for name in validate_source(root)}
     contents: dict[str, bytes] = {}
     with zipfile.ZipFile(archive) as zipped:
         for item in zipped.infolist():
@@ -100,7 +140,7 @@ def validate_zip(archive: Path, root: Path, version: str | None = None, *, stamp
             source = runtime_bytes(root, expected[item.filename], version)
             # Only the normalization input may have an unstamped playable TOC.
             # Final archive validation (including publishing) is always strict.
-            if expected[item.filename] == TOC and version and stamp_version:
+            if expected[item.filename] in MANIFESTS and version and stamp_version:
                 data = re.sub(rb"(?m)^## Version:.*$", f"## Version: {version.removeprefix('v')}".encode(), data)
             if data != source:
                 raise ValueError(f"Packaged content differs from validated source: {item.filename}")
@@ -129,7 +169,7 @@ def build(root: Path, output: Path, version: str | None = None, source_zip: Path
     if version:
         release_type(version)
     contents = validate_zip(source_zip, root, version, stamp_version=True) if source_zip else {
-        f"{ADDON}/{name}": runtime_bytes(root, name, version) for name in files
+        archive_path(name): runtime_bytes(root, name, version) for name in files
     }
     digest = write_zip(output, contents)
     validate_zip(output, root, version)

@@ -499,6 +499,132 @@ return function(test, equal)
         equal(sections[2].index, 4)
     end)
 
+    test("modern independent sorting preserves Fishing and Riverglades section discovery after migration", function()
+        local f = fresh()
+        local fishing = {mode = "zone", expandZone = {zoneId = "Fishing"}}
+        local riverglades = {mode = "zone", expandZone = {zoneId = "Riverglades"}}
+        f:sectionTracker({fishing, {mode = "quest", Quest = {Id = 101}},
+            riverglades, {mode = "quest", Quest = {Id = 201}}})
+        f.journey.zoneMap = {[-101] = {[101] = true}, [16591] = {[201] = true}}
+        Questie.db.profile.trackerSortObjectives = nil
+        local calls = 0
+        f.modules.Sorter = {GetSorts = function()
+            calls = calls + 1
+            return {compare = function() end}, {order = function() end}
+        end}
+        local sections = f.ns.Adapter:GetTrackerSections()
+        equal(calls, 1)
+        equal(#sections, 2)
+        equal(sections[1].line, fishing)
+        equal(sections[1].groupId, -101)
+        equal(sections[2].line, riverglades)
+        equal(sections[2].groupId, 16591)
+        equal(Questie.db.profile.trackerSortObjectives, nil)
+    end)
+
+    test("modern zone grouping follows the selected sorter independently of quest order and profile changes", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Riverglades"}},
+            {mode = "quest", Quest = {Id = 201}}})
+        f.journey.zoneMap = {[16591] = {[201] = true}}
+        f.modules.Sorter = {GetSorts = function()
+            local profile = Questie.db.profile
+            local zones = profile.trackerZoneSort ~= "none" and {order = function() end} or nil
+            return profile.trackerQuestSort and {compare = function() end} or nil, zones
+        end}
+        for _, sort in ipairs({"alphabetical", "proximity", "futureGroupedSort"}) do
+            for _, reversed in ipairs({false, true}) do
+                Questie.db.profile = {trackerEnabled = true, trackerZoneSort = sort,
+                    trackerZoneSortReversed = reversed, trackerQuestSort = "complete", trackerQuestSortReversed = not reversed}
+                equal(#f.ns.Adapter:GetTrackerSections(), 1)
+                Questie.db.profile.trackerQuestSort = nil
+                equal(#f.ns.Adapter:GetTrackerSections(), 1)
+            end
+        end
+        Questie.db.profile.trackerZoneSort = "none"
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+        Questie.db.profile.trackerZoneSort = "alphabetical"
+        equal(#f.ns.Adapter:GetTrackerSections(), 1)
+    end)
+
+    test("modern aggregate headings never fall back to a stale legacy zone sort", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Quests"}},
+            {mode = "quest", Quest = {Id = 101}}})
+        f.journey.zoneMap = {[12] = {[101] = true}}
+        equal(Questie.db.profile.trackerSortObjectives, "byZone")
+        f.modules.Sorter = {GetSorts = function() return {compare = function() end}, nil end}
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+        f.modules.Sorter.GetSorts = function() return nil, {order = function() end} end
+        equal(#f.ns.Adapter:GetTrackerSections(), 1)
+        f.modules.Sorter.GetSorts = function() return nil, nil end
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+    end)
+
+    test("throwing or malformed modern sort definitions cannot expose incorrect section totals", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Riverglades"}},
+            {mode = "quest", Quest = {Id = 201}}})
+        f.journey.zoneMap = {[16591] = {[201] = true}}
+        f.modules.Sorter = {GetSorts = function() error("sort API unavailable") end}
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+        equal(type(f.ns.Adapter.trackerError), "string")
+        for _, definition in ipairs({false, "alphabetical", {}, {order = true}}) do
+            f.modules.Sorter.GetSorts = function() return nil, definition end
+            equal(#f.ns.Adapter:GetTrackerSections(), 0)
+        end
+    end)
+
+    test("legacy zone sorting remains supported when the older Sorter module has no GetSorts", function()
+        local f = fresh()
+        f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Fishing"}},
+            {mode = "quest", Quest = {Id = 101}}})
+        f.journey.zoneMap = {[-101] = {[101] = true}}
+        f.modules.Sorter = {byZone = function() end}
+        for _, sort in ipairs({"byZone", "byZonePlayerProximity", "byZonePlayerProximityReversed"}) do
+            Questie.db.profile.trackerSortObjectives = sort
+            equal(#f.ns.Adapter:GetTrackerSections(), 1)
+            equal(f.ns.Adapter:GetTrackerSections()[1].groupId, -101)
+        end
+        Questie.db.profile.trackerSortObjectives = "byLevel"
+        equal(#f.ns.Adapter:GetTrackerSections(), 0)
+        equal(f.modules.Sorter.GetSorts, nil)
+    end)
+
+    test("external tracker groups resolve by Questie membership without native tracker frames", function()
+        local f = fresh()
+        f.journey.zoneMap = {[-304] = {[201] = true, [202] = true},
+            [12] = {[101] = true, [301] = true}, [17] = {[301] = true}}
+        equal(f.ns.Adapter:ResolveQuestGroup({201, 202, 201}), -304)
+        equal(f.ns.Adapter:ResolveQuestGroup({101, 301}), 12)
+        equal(f.ns.Adapter:ResolveQuestGroup({301}), nil)
+        equal(f.ns.Adapter:ResolveQuestGroup({101, 201}), nil)
+        equal(f.ns.Adapter:ResolveQuestGroup({101, 999}), nil)
+        equal(f.modules.TrackerBaseFrame, nil)
+        f.journey.zoneMap = {[17] = {[201] = true, [202] = true}}
+        equal(f.ns.Adapter:ResolveQuestGroup({201, 202}), 17)
+    end)
+
+    test("external group resolution rejects unavailable malformed and secret quest IDs", function()
+        local f = fresh()
+        equal(f.ns.Adapter:ResolveQuestGroup({}), nil)
+        equal(f.ns.Adapter:ResolveQuestGroup("Cooking"), nil)
+        equal(f.ns.Adapter:ResolveQuestGroup({101, 0}), nil)
+        equal(f.ns.Adapter:ResolveQuestGroup({101, 1.5}), nil)
+        equal(f.ns.Adapter:ResolveQuestGroup({101, "secret"}), nil)
+        local prior = _G.issecretvalue
+        _G.issecretvalue = function(value) return value == 101 end
+        local ok, value = pcall(f.ns.Adapter.ResolveQuestGroup, f.ns.Adapter, {101})
+        _G.issecretvalue = prior
+        equal(ok, true)
+        equal(value, nil)
+        Questie.API.isReady = false
+        equal(f.ns.Adapter:ResolveQuestGroup({101}), nil)
+        Questie.API.isReady = true
+        f.modules.QuestieJourney = nil
+        equal(f.ns.Adapter:ResolveQuestGroup({101}), nil)
+    end)
+
     test("collapsed section recovers tracked members through Questie's native grouping", function()
         local f = fresh()
         f:sectionTracker({{mode = "zone", expandZone = {zoneId = "Cooking"}}})

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0-beta.14
+
+Adds optional DaylightUI support, restores category bars with Questie 12.18, and refreshes the separate display. Requires compatible **Questie** and **QuestieDB** builds for **World of Warcraft: Forever**.
+
+- Add **Questie Zone Completion (DaylightUI Plugin)** as an optional companion. Install both included addon folders to use it; it loads automatically with DaylightUI and its Quests module. The main addon continues to work without DaylightUI.
+- Show full eligible Questie group counts beneath existing DaylightUI zone/category headings, with optional Overall progress under its Quests header. Above DaylightUI shows current-zone and overall summaries. Display labels follow the selected tracker; use `/dui unlock` to move DaylightUI.
+- Make **Scale** resize companion text and bars inside and above DaylightUI while keeping native headings and tracker width unchanged. Reserve space for scaled content and defer geometry changes during combat or zone dragging.
+- Restore native category bars after Questie 12.18 split zone sorting from quest sorting. Keep compatibility with the older 12.16 grouping path.
+- Rebuild **Separate window** as a compact card with consistent padding, a gold settings/collapse header, matching zone/overall blocks and slim bars. It has its own width, sizes only visible content and collapses to the padded header.
+- Show **Background opacity** only for Separate window. Its charcoal fill and muted border follow the saved value independently of Questie's background/fader; zero hides both surfaces. Attached displays retain the active tracker's styling.
+- Preserve saved display preferences, scale, opacity and position without a reset or migration. Upstream addon files and settings are not changed.
+
+Validation: **285 Lua cases and 24 release-tool cases passed**, plus Lua 5.1 syntax checks for 19 project/test files, package validation, **9 DaylightUI layout checks and 11 Questie 12.18 sorting checks** against upstream source. A user has confirmed the separate display works locally. This remains a **beta**: DaylightUI in-game verification and the wider client compatibility matrix are still pending.
+
 ## 0.2.0-beta.10
 
 Quest progress now integrates directly into Questie's tracker, with compact bars beneath its existing tracked headings. Requires compatible **Questie** and **QuestieDB** builds for **World of Warcraft: Forever**.

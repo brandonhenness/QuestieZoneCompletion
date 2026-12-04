@@ -5,6 +5,20 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
+## v0.2.0-beta.14 preparation
+
+Local release validation on **2026-12-03** passed **285 Lua cases and 24 Python
+cases**, Lua 5.1 syntax checks for all 19 project/test files, thirteen-file
+package validation and the existing 9 DaylightUI / 11 Questie source-contract
+checks. The [authenticated CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/47232896549)
+passed before tagging. The user reported the Separate window revision working before
+requesting publication. This is limited client confirmation; DaylightUI and
+the wider client matrix remain open, as disclosed in the release notes.
+
+The release archive contains the main addon and optional DaylightUI companion
+as sibling folders. No DaylightUI code, art or assets are bundled. Publication
+is performed by the tagged workflow after its validation job succeeds.
+
 ## v0.2.0-beta.10 release record
 
 Local release validation on **2026-11-30** passed **221 Lua cases and 16 Python
@@ -86,9 +100,14 @@ condition to preserve exact version matching and safe reruns.
 
 `tools/package.py` verifies the resulting ZIP against the manifest and source,
 normalizes line endings and ZIP metadata, and writes its SHA-256 checksum. Only
-the TOC, its Lua files and this project's license are included, beneath
-`QuestieZoneCompletion/`. Questie and QuestieDB are required external dependencies
-and are never bundled. The packaged TOC version comes from the validated tag.
+the TOC, its Lua files and this project's license are included beneath
+`QuestieZoneCompletion/`. The archive also includes the optional
+`QuestieZoneCompletion_DaylightUI/` companion with its own TOC, Lua file and
+this project's license. BigWigs moves that folder beside the main addon before
+archive validation. Both TOCs must have matching versions and are stamped from
+the validated tag; companion metadata, dependencies and files are checked too.
+Questie and QuestieDB remain required external dependencies; DaylightUI and its
+Quests module are required only by the companion and are never bundled.
 The **same ZIP bytes** are stored in GitHub and uploaded to CurseForge.
 Rebuilding with a different compression library can produce different ZIP bytes
 despite identical members and normalized metadata; use the published checksum
@@ -162,7 +181,7 @@ before creating the GitHub draft, rather than silently skipping the upload.
    python tools/package.py
    lua5.1 tests/run.lua
    python -m unittest discover -s tests -p 'test_*.py' -v
-   python tools/package.py --version v0.2.0-beta.10 --output dist/QuestieZoneCompletion-v0.2.0-beta.10-forever.zip
+   python tools/package.py --version v0.2.0-beta.14 --output dist/QuestieZoneCompletion-v0.2.0-beta.14-forever.zip
    ```
 
    Lua executable names vary locally. CI additionally compiles every Lua file
@@ -170,8 +189,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 4. Commit the reviewed changes, then create and push the deliberate version tag:
 
    ```powershell
-   git tag -a v0.2.0-beta.10 -m 'Questie Zone Completion 0.2.0 beta 10'
-   git push origin v0.2.0-beta.10
+   git tag -a v0.2.0-beta.14 -m 'Questie Zone Completion 0.2.0 beta 14'
+   git push origin v0.2.0-beta.14
    ```
 
 5. Inspect Actions validation, archive contents, SHA-256 and the GitHub Release.

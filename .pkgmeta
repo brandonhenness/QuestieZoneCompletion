@@ -1,5 +1,7 @@
 package-as: QuestieZoneCompletion
 enable-nolib-creation: no
+move-folders:
+  QuestieZoneCompletion/QuestieZoneCompletion_DaylightUI: QuestieZoneCompletion_DaylightUI
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown

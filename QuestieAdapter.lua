@@ -375,14 +375,40 @@ local function resolveGroup(ids, byQuest)
     if first and next(candidates, first) == nil then return first end
 end
 
+function Adapter:ResolveQuestGroup(questIds)
+    local ok, groupId = pcall(function()
+        if not Questie or not Questie.API or not Questie.API.isReady or type(questIds) ~= "table"
+            or #questIds == 0 or #questIds > 1000 then return nil end
+        local ids, seen = {}, {}
+        for _, id in ipairs(questIds) do
+            if (issecretvalue and issecretvalue(id)) or type(id) ~= "number" or id <= 0 or id % 1 ~= 0 then return nil end
+            if not seen[id] then ids[#ids + 1], seen[id] = id, true end
+        end
+        local index = journeyIndex(self, import("QuestieJourney"))
+        return index and resolveGroup(ids, index) or nil
+    end)
+    if not ok then self.trackerError = tostring(groupId); return nil end
+    return groupId
+end
+
+local function hasZoneGroups(context)
+    local modules = QuestieLoader and QuestieLoader._modules
+    local sorter = type(modules) == "table" and modules.Sorter
+    if type(sorter) == "table" and type(sorter.GetSorts) == "function" then
+        -- Questie 12.18 separates zone and quest sorting and removes the old
+        -- setting. Its active zone definition also rejects generic headings.
+        local _, zoneSort = sorter.GetSorts()
+        return type(zoneSort) == "table" and type(zoneSort.order) == "function"
+    end
+    local sort = context.profile.trackerSortObjectives
+    return sort == "byZone" or sort == "byZonePlayerProximity" or sort == "byZonePlayerProximityReversed"
+end
+
 function Adapter:GetTrackerSections()
     local ok, sections = pcall(function()
         local context = self:GetTrackerSectionContext()
         if not context then return {} end
-        local sort = context.profile.trackerSortObjectives
-        if sort ~= "byZone" and sort ~= "byZonePlayerProximity" and sort ~= "byZonePlayerProximityReversed" then
-            return {}
-        end
+        if not hasZoneGroups(context) then return {} end
         local index = journeyIndex(self, import("QuestieJourney"))
         if not index then return {} end
         local count = context.pool.GetHighestIndex()

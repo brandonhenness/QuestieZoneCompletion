@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Questie Zone Completion (DaylightUI Plugin)
+## Notes: Questie category and overall progress inside DaylightUI's quest tracker.
+## Author: Brandon Henness and contributors
+## Version: 0.2.0-beta.14
+## Dependencies: QuestieZoneCompletion, DaylightUI, DaylightUI_Quests
+## LoadOnDemand: 1
+## Category: DaylightUI Plugins
+## Group: QuestieZoneCompletion_DaylightUI
+## X-License: GPL-3.0-only
+
+DaylightIntegration.lua

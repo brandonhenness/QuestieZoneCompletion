@@ -26,6 +26,19 @@ def source(root: Path):
     (root / "secret.env").write_text("never packaged", encoding="utf-8")
 
 
+def companion_source(root: Path):
+    companion = root / package.COMPANION
+    companion.mkdir()
+    (companion / f"{package.COMPANION}.toc").write_text("\n".join([
+        "## Interface: 16001", "## Title: Questie Zone Completion (DaylightUI Plugin)", "## Version: 0.1.0",
+        "## Dependencies: QuestieZoneCompletion, DaylightUI, DaylightUI_Quests", "## LoadOnDemand: 1",
+        "## Category: DaylightUI Plugins", f"## Group: {package.COMPANION}", "DaylightIntegration.lua", "",
+    ]), encoding="utf-8")
+    (companion / "DaylightIntegration.lua").write_text("local bridge = {}\n", encoding="utf-8")
+    (companion / "LICENSE").write_bytes((root / "LICENSE").read_bytes())
+    return companion
+
+
 class PackageTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -96,6 +109,119 @@ class PackageTests(unittest.TestCase):
         with zipfile.ZipFile(normalized) as zipped:
             self.assertIn(b"## Version: 0.1.0-beta.1\n", zipped.read(package.ADDON + "/" + package.TOC))
         package.validate_zip(normalized, self.root, "v0.1.0-beta.1")
+
+    def test_optional_companion_installs_as_a_sibling_and_both_versions_are_stamped(self):
+        companion = companion_source(self.root)
+        (companion / "secret.env").write_text("never packaged either", encoding="utf-8")
+        archive = self.root / "companion.zip"
+        package.build(self.root, archive, "v0.1.0-beta.2")
+        contents = package.validate_zip(archive, self.root, "v0.1.0-beta.2")
+        self.assertEqual(len(contents), 7)
+        self.assertEqual({name.split("/")[0] for name in contents}, {package.ADDON, package.COMPANION})
+        for name in [f"{package.ADDON}/{package.TOC}", package.COMPANION_TOC]:
+            self.assertIn(b"## Version: 0.1.0-beta.2\n", contents[name])
+        self.assertEqual(contents[f"{package.ADDON}/LICENSE"], contents[f"{package.COMPANION}/LICENSE"])
+        self.assertNotIn(f"{package.COMPANION}/secret.env", contents)
+        self.assertFalse(any(name.startswith(f"{package.ADDON}/{package.COMPANION}/") for name in contents))
+
+    def test_companion_manifest_contract_rejects_wrong_dependencies_interface_version_and_load_order(self):
+        companion_source(self.root)
+        toc = self.root / package.COMPANION_TOC
+        original = toc.read_text(encoding="utf-8")
+        changes = [
+            ("16001", "11508"), ("## Version: 0.1.0", "## Version: 0.1.1"),
+            (" (DaylightUI Plugin)", ""), ("## Dependencies:", "## OptionalDeps:"),
+            ("QuestieZoneCompletion, DaylightUI, DaylightUI_Quests", "QuestieZoneCompletion, DaylightUI"),
+            ("QuestieZoneCompletion, DaylightUI, DaylightUI_Quests", "DaylightUI, DaylightUI_Quests"),
+            ("DaylightUI_Quests", "DaylightUI_Quests, UnrelatedDependency"),
+            ("## LoadOnDemand: 1", "## LoadOnDemand: 0"),
+            ("DaylightIntegration.lua", "Core.lua\nDaylightIntegration.lua"),
+            ("DaylightIntegration.lua", "../DaylightIntegration.lua"),
+            ("DaylightIntegration.lua", "./DaylightIntegration.lua"),
+            ("## Category: DaylightUI Plugins", "## Category: Unrelated"),
+            (f"## Group: {package.COMPANION}", "## Group: DaylightUI"),
+        ]
+        for before, after in changes:
+            with self.subTest(change=(before, after)):
+                toc.write_text(original.replace(before, after), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    package.validate_source(self.root)
+        toc.write_text(original, encoding="utf-8")
+
+    def test_companion_directory_requires_all_runtime_files_and_our_license(self):
+        companion = companion_source(self.root)
+        for name in [f"{package.COMPANION}.toc", "DaylightIntegration.lua", "LICENSE"]:
+            with self.subTest(missing=name):
+                path = companion / name
+                original = path.read_bytes()
+                path.unlink()
+                with self.assertRaises(ValueError):
+                    package.validate_source(self.root)
+                path.write_bytes(original)
+        (companion / "LICENSE").write_text("A third-party license", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "project's license"):
+            package.validate_source(self.root)
+
+    def test_existing_non_directory_companion_path_fails_closed(self):
+        (self.root / package.COMPANION).write_text("not an addon folder", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "companion directory"):
+            package.validate_source(self.root)
+
+    def test_main_addon_cannot_create_a_dependency_cycle_or_load_the_optional_bridge_directly(self):
+        companion_source(self.root)
+        toc = self.root / package.TOC
+        original = toc.read_text(encoding="utf-8")
+        for text in [original.replace("Questie, QuestieDB", f"Questie, QuestieDB, {package.COMPANION}"),
+                     original.replace("Config.lua", f"{package.COMPANION}/DaylightIntegration.lua")]:
+            with self.subTest(manifest=text):
+                toc.write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "optional companion"):
+                    package.validate_source(self.root)
+        toc.write_text(original, encoding="utf-8")
+
+    def test_companion_archive_rejects_nested_install_traversal_and_unrelated_addons(self):
+        companion_source(self.root)
+        valid = self.root / "valid.zip"
+        package.build(self.root, valid)
+        for entry in [f"{package.ADDON}/{package.COMPANION}/DaylightIntegration.lua",
+                      f"{package.COMPANION}/../LICENSE", "DaylightUI/API.lua", f"{package.COMPANION}/secret.env"]:
+            with self.subTest(entry=entry):
+                archive = self.root / "invalid.zip"
+                archive.write_bytes(valid.read_bytes())
+                with zipfile.ZipFile(archive, "a") as zipped:
+                    zipped.writestr(entry, "not authorized runtime")
+                with self.assertRaisesRegex(ValueError, "unexpected archive entry"):
+                    package.validate_zip(archive, self.root)
+
+    def test_missing_or_modified_companion_archive_runtime_is_rejected(self):
+        companion_source(self.root)
+        original = self.root / "original.zip"
+        package.build(self.root, original)
+        contents = package.validate_zip(original, self.root)
+        bridge = f"{package.COMPANION}/DaylightIntegration.lua"
+        for missing in [True, False]:
+            with self.subTest(missing=missing):
+                archive = self.root / "changed.zip"
+                altered = dict(contents)
+                if missing:
+                    altered.pop(bridge)
+                else:
+                    altered[bridge] = b"error('modified bridge')\n"
+                package.write_zip(archive, altered)
+                with self.assertRaisesRegex(ValueError, "Missing archive entries" if missing else "differs"):
+                    package.validate_zip(archive, self.root)
+
+    def test_bigwigs_sibling_companion_normalization_matches_local_build(self):
+        companion = companion_source(self.root)
+        original, normalized, local = [self.root / name for name in ("original.zip", "normal.zip", "local.zip")]
+        package.build(self.root, original)
+        with self.assertRaisesRegex(ValueError, "differs"):
+            package.validate_zip(original, self.root, "v0.1.0-beta.3")
+        package.build(self.root, normalized, "v0.1.0-beta.3", source_zip=original)
+        (companion / "DaylightIntegration.lua").write_bytes(b"local bridge = {}\r\n")
+        package.build(self.root, local, "v0.1.0-beta.3")
+        self.assertEqual(normalized.read_bytes(), local.read_bytes())
+        package.validate_zip(normalized, self.root, "v0.1.0-beta.3")
 
 
 class FakeGitHub:

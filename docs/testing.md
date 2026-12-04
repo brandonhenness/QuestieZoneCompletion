@@ -14,6 +14,198 @@ CI additionally compiles every project Lua file with `luac5.1 -p`. The Lua harne
 uses isolated WoW/Questie fixtures; it tests real project modules, not a game client.
 Python tests use temporary packages and fake API transports and never publish.
 
+## Separate card development status
+
+Version **`0.2.0-beta.14`** replaces the previous flat Separate window
+background/layout with a compact card. It starts at 280 local units wide,
+independent of Questie's width, with 12-unit padding, a gold settings/collapse
+header, matching zone/overall blocks, 4-unit bars and a 14-unit block gap.
+Only visible blocks contribute height; collapse retains the padded header.
+Large-font width uses the widest header state so collapse keeps its width and
+saved center stable.
+
+The built-in tooltip textures use charcoal fill and a thin muted border. Saved
+opacity applies directly to the fill and proportionally to the border; zero
+hides both. Existing opacity values/defaults, scale, position and schema-7
+preferences are preserved. All attached styling, DaylightUI Scale behavior and
+Questie 12.18 sort compatibility remain included.
+
+An actual-Lua geometry preview at its ordinary fixture fonts measured
+`280 × 93` for current-zone only, `280 × 150` with overall too, and `280 × 40`
+collapsed, before the saved scale. This describes computed rectangles, not an
+in-game screenshot or proof of client font rendering. Six preview states were
+visually checked: current only, overall/current, overall only, collapsed, scale
+1.30 and larger fonts. The approximate glyphs and flat texture fills are labelled
+as a code-layout preview; no visible computed bounds exceeded the card.
+
+Validation on **2026-12-03** passed **285 Lua cases and 24 Python cases**, Lua 5.1
+syntax checks for all 19 project/test files, and diff/package validation. All
+9 upstream DaylightUI layout checks and 11 installed Questie 12.18 section/sort
+checks also passed. The thirteen-file package SHA-256 is
+`4eee810b11f127d96eb08ca5b273db1f555cc7d043816f9c54aedd426ff8d02a`.
+All thirteen prior installed files were backed up under
+`.research/install-backups/before-daylight-support-20261203T235122980804Z/`,
+then replaced and verified byte-for-byte against that package. SavedVariables,
+Questie, QuestieDB and DaylightUI were not changed. The client has not been
+operated for this change, and live font/texture confirmation remains pending.
+DaylightUI remains absent from the actual test client. These validation/install
+records were produced before beta.14 publication. The beta.13/12/11 records
+below remain historical.
+
+Before requesting beta.14 publication on **2026-12-03**, the user reported the
+revised Separate window working. This confirms their observed use only; it
+does not complete every card scenario below or establish live DaylightUI
+validation. The same 285 Lua / 24 Python suite, 19-file syntax check and both
+source-contract harnesses passed again during release preparation.
+
+| Separate card scenario | Procedure and expected result | Status |
+| --- | --- | --- |
+| Card geometry and width independence | Select Separate window at ordinary fonts, then vary Questie's width/background settings. Keep a compact card with equal padding, gold header, readable title and count/percentage rows, 4-unit bars and consistent block gap. Card width does not follow the tracker. Check waiting/calculating/incomplete states without stale percentages or clipped text. | Pending |
+| Visible blocks and collapse | Test current-only, current plus overall, overall-only after hiding a completed zone, and both complete/hidden. No unused block gap remains; both hidden hides the card. Collapse retains only the padded header and expands back to the correct visible blocks. Header/settings clicks and progress navigation remain distinct. | Pending |
+| Large fonts, scale and position | Test ordinary and 32-unit bounded font sizes at scale 0.6, 1 and 1.8, with long zone names/counts. All text/bar rectangles fit; header width accommodates its longest collapsed/expanded text and stays stable through collapse. Preserve the saved position and normal screen clamping. | Pending |
+| Card opacity and preference preservation | Test saved opacity 0, 0.25, 0.85 and 1 with Questie's background disabled/enabled/faded. Fill follows that exact saved value; the muted border follows 0.65 times it. Zero has no visible card surface. Upgrade, reload, switch placement and return: no forced opacity/default reset or schema migration. | Pending |
+| Attached round trips | Move between Separate, Inside/Above Questie and Inside/Above DaylightUI. Restore the card's own geometry/background only in Separate; retain native attached appearance, earlier scale and sort fixes, proper parent/visibility and released reservations. Ctrl-drag, tooltip, settings, collapse and combat guards still work. | Pending |
+
+## Beta.13 scale and opacity record
+
+Development **`0.2.0-beta.13`** makes the saved Scale setting affect companion
+progress inside and above DaylightUI. Only companion-owned views scale; widths
+and offsets remain normalized to the native tracker, with measured space for
+scaled text/bars. Combat, native in-place painting and zone dragging hold the
+previous geometry until a settled refresh.
+
+Background opacity is shown only for Separate window and controls that display's
+own black background directly. Questie's disabled background or zero-alpha
+fader state no longer makes the separate slider ineffective. Inside remains
+frameless; Above Questie mirrors native background/border alpha without the
+separate opacity multiplier. Schema-7 saved values, the optional DaylightUI
+companion and the Questie 12.18 sorting fix remain intact.
+
+Validation on **2026-12-03** passed **279 Lua cases and 24 Python cases**, Lua 5.1
+syntax checks for all 19 project/test files, and diff/package validation. The
+suite includes 40 focused DaylightUI cases and 25 native settings cases. All
+**9 upstream DaylightUI layout checks** and **11 installed Questie 12.18 sorting
+and section contract checks** also passed. These are source/fixture checks;
+no game client was operated by the agent.
+
+The thirteen-file package passed manifest/content validation. SHA-256:
+`20a026f32a3dcd881e1af7350ffc6795fd686ed14d6af290a5d971993d365a06`.
+All thirteen previously installed files were backed up under
+`.research/install-backups/before-daylight-support-20261203T231853108085Z/`,
+then replaced and verified byte-for-byte against the package. Questie,
+QuestieDB, DaylightUI and SavedVariables were not edited. A shareable test ZIP
+is available at `dist/QuestieZoneCompletion-v0.2.0-beta.13-DaylightUI-test.zip`.
+DaylightUI is still not installed in the actual test client, and live
+scale/layout/combat confirmation remains pending. Earlier beta.11 and beta.12
+records below describe those historical builds. The public release remains
+beta.10; beta.13 has not been published.
+
+| Scale/opacity scenario | Procedure and expected result | Status |
+| --- | --- | --- |
+| DaylightUI Inside scale | Test Scale 0.6, 1 and 1.8 with category and overall bars. Companion text and bar thickness change; native headings and tracker width stay unchanged. Bars remain within native content edges and clear both the native heading and scaled count, without overlap or accumulated space. | Pending |
+| DaylightUI Above scale | Test both current-zone and overall summaries above DaylightUI at all three scales. Scale child views once; keep physical width bounded and row stacking correct. Hide each summary independently and verify container height/position. | Pending |
+| Native typography and narrow widths | Combine Scale with DaylightUI global font scaling, custom quest fonts and narrow tracker widths. Measured title/count height reserves enough space, wrapped summaries fit, and counts hide when the native title plus scaled count cannot fit. Restore scale 1 without geometry drift. | Pending |
+| Combat and native zone dragging | Change Scale while in combat and during a native zone drag, with full and in-place native paints. Values update while prior scale and reservation remain fixed. End combat/drag: apply pending scale and request at most one deferred Above repaint, with no native-frame writes or repeating queue. | Pending |
+| Conditional opacity control | With settings open, switch Inside/Above Questie, Inside/Above DaylightUI and Separate window. Background opacity appears only in Separate, with no blank row. Repeat slash/reset/reopen; retain the hidden saved value and avoid unchanged checkbox notifications, sounds or extra data refreshes. | Pending |
+| Independent separate background | Disable Questie's background, enable it, and exercise fader alpha 0/intermediate/1. In Separate window, opacity 0/0.25/1 gives a transparent/partly opaque/opaque black background independently of that native state. Switching modes restyles immediately and preserves saved opacity. | Pending |
+| Attached native background | With the saved separate opacity set to 0 and then 1, compare Above Questie's background/border RGBA and native hover fading: both settings produce the same native result. Inside has no second backdrop; DaylightUI keeps ownership of its background. Repeated refreshes never write upstream settings. | Pending |
+
+## Questie 12.18 compatibility development status
+
+On **2026-12-03**, the user reported that tracked-category bars were absent with
+the published beta.10 while overall progress and the current-zone display in
+other placements still worked. DaylightUI was not in use. Inspection of the
+installed Questie `12.18.0` source found migration `58` clears the legacy
+`trackerSortObjectives` field after splitting zone and quest sorting; the old
+adapter's legacy-field gate therefore rejected real native zone headings.
+
+Development **`0.2.0-beta.12`** reads the resolved zone-sort definition returned
+second by `Sorter.GetSorts()`, with the legacy path retained only when that
+function is absent. It leaves count classification and native row/layout
+contracts unchanged, preserves schema-7 display preferences and does not write
+Questie's settings or SavedVariables. This fix can be checked with Questie
+alone; the optional companion introduced in beta.11 remains included.
+
+Validation on **2026-12-03** passed **260 Lua cases and 24 Python cases**, Lua 5.1
+syntax checks for all 19 project/test Lua files, and diff/package validation.
+An additional harness loaded the installed Questie 12.18 `Sorter` and `ZoneSort`
+source and passed **11 contract checks**. These covered migrated settings,
+independent sorts/directions, generic headings, profile changes, Fishing and
+Riverglades group mapping, collapsed headers and repeated scanner/layout hooks
+without height drift. Frames, quest/progress records and native draw operations
+were fixtures; the agent did not operate the game client.
+
+The thirteen-file package passed manifest and byte validation. SHA-256:
+`8c7baeaab3bae5c7fc3d0bd6921bb123001f5901707d6efaacc6c8e6edfee757`.
+All thirteen previously installed files were backed up under
+`.research/install-backups/before-daylight-support-20261203T225647494981Z/`,
+then replaced and verified byte-for-byte against the package. Questie,
+QuestieDB and SavedVariables were not changed. Client confirmation of this fix
+is still pending. The public release remains beta.10; no beta.12 publication
+has occurred. The beta.11 records below remain historical evidence.
+
+| Sorting compatibility scenario | Procedure and expected result | Status |
+| --- | --- | --- |
+| Migrated 12.18 profile without DaylightUI | Use Questie 12.18 with native zone/category grouping and no legacy `trackerSortObjectives` value. Select Inside Questie and All tracked categories, then reload/refresh. Bars return beneath existing eligible zone, dungeon and Cooking headings; full Journey totals remain unchanged. Repeat overall on/off and Current zone scope without resetting preferences. | Pending |
+| Independent zone/quest sorts | Choose alphabetical and proximity zone ordering in both directions. Combine each with several quest sorts and direction flags. The native order remains Questie's, and real category headings retain matching bars regardless of quest order. Switch profiles and refresh; do not keep a stale grouping decision. | Pending |
+| No zone grouping and defensive modern results | Choose no zone grouping: add no category bar or synthetic zone summary inside Questie, while optional overall remains independent and Above/Separate current-zone display still works. In fixtures test nil, malformed and throwing modern results alongside a stale legacy zone-sort value: never fall back to that old value. | Pending |
+| Older Questie compatibility | Check the legacy 12.16-style Sorter module with no `GetSorts` function. All three supported legacy zone-sort names retain native-section progress; legacy non-zone sorts remain unextended. Merely having an older Sorter module must not disable the legacy path. | Pending |
+| Native layout and preference preservation | Fold/unfold headings, reorder quests, change profile, resize and reload after upgrading. No orphan view or duplicate reservation appears. Keep section scope, overall, placement/count and saved independent position unchanged; neither Questie files nor its SavedVariables are edited by this addon. | Pending |
+
+## DaylightUI development status
+
+The earlier development `0.2.0-beta.11` introduced the optional
+`QuestieZoneCompletion_DaylightUI` companion. Source inspection used DaylightUI
+`2.5.2` at `56692985dd8c22f4e4fcbff29830f45384f72de5`; see the
+[integration contract](questie-integration.md#optional-daylightui-companion).
+DaylightUI is not installed in the actual test client. There has been no live
+DaylightUI loading, layout or combat test, no DaylightUI installation, and no
+beta.11 publication. The beta.10 release and installation records below remain
+historical evidence for the Questie-only build.
+
+Validation on **2026-11-30** passed **255 Lua cases and 24 Python cases**, Lua 5.1
+syntax checks for all 19 project/test Lua files, and diff/package validation.
+An additional local harness loaded the inspected upstream `Layout.Build` and
+passed **9 contract checks** for repeated layout, zone/main collapse, current
+scope, empty-header policies and provider/separate transitions. These source
+contract checks do not render the DaylightUI client.
+
+The development ZIP contains **13 runtime/license files in two addon folders**.
+SHA-256: `807f59cfdd24287b5c013cba0aad6ae3d07d7f7580a93373ea234101a9a67baa`.
+An isolated local run of the pinned BigWigs packager also moved the companion
+to its sibling addon folder. Its staged output normalized to exactly the same
+ZIP bytes as the local builder; both TOCs and all thirteen members matched.
+Uploads were disabled and the network-blocking shim recorded no requests.
+The ten previously installed main-addon files were backed up under
+`.research/install-backups/before-daylight-support-20261130T100246615605Z/`.
+Both addon folders were then installed and all thirteen files verified
+byte-for-byte against the validated package. The DaylightUI suite, Questie,
+QuestieDB and SavedVariables were not edited. The agent did not restart or
+operate the client; discovery of the new companion folder and live DaylightUI
+behavior still require client testing.
+
+Companion automation must cover optional/late loading, safe API capability and
+hook failures, quest-ID group intersection, full-group counts, plain descriptor
+height/position reservations, pooled view cleanup, no native-frame mutations,
+combat/drag deferral, tracker selection and unchanged separate placement.
+Package validation must stamp both TOCs consistently, permit exactly the main
+and companion addon roots and exclude research sources, upstream media and
+other unlisted files. Automated fixtures cannot establish actual DaylightUI
+appearance, event timing or protected-frame safety in the client.
+
+| DaylightUI scenario | Procedure and expected result | Status |
+| --- | --- | --- |
+| Optional installation and loading | Start with DaylightUI absent: the main addon works with Questie. Install both matching Questie Zone Completion folders alongside DaylightUI/DaylightUI_Quests, enable the companion and reload. Load the Quests module late too: the companion connects once without duplicate hooks or a standalone flash. Omit the companion and verify a useful bounded diagnostic rather than errors; intentionally disabling it must not produce repeated warnings. | Pending |
+| Tracker choice and settings | Choose DaylightUI's tracker, then Questie's through DaylightUI's native choice/settings; repeat across profiles and module enable/disable. Display options name the active tracker, attached progress follows that owner and old reservations/views disappear. Keep schema-7 placement, scope, count and overall preferences unchanged. A chosen tracker that is still loading or incompatible stays hidden. | Pending |
+| Mapping and full totals | Track outdoor, dungeon and Cooking quests. Compare each bar with its complete eligible Journey group, including quests outside the log; test renamed/localized headings and overlapping candidate groups. Unknown, mixed or ambiguous membership gets no invented exact total. Current zone/All tracked categories and Available/All eligible affect the same counts as Questie placement. | Pending |
+| Existing headings and empty policy | Toggle native zone names, zone/Quests folds, filters, ready-last grouping and the empty-header setting. Add bars only under present unfolded zone headings; never manufacture a current-zone heading or add a bar to achievements/ready headings. Overall appears only under an existing Quests header; an omitted empty header remains absent, with no orphan view or gap. | Pending |
+| Placement and movement | Switch Inside DaylightUI, Above DaylightUI and Separate window with overall on/off and hide-complete. Inside has only matching native sections plus eligible overall space; Above shows current-zone/overall summaries, and Separate retains its saved location. Use `/dui unlock` to move the native tracker: companion children follow without calling Questie drag handlers or changing native geometry/settings. | Pending |
+| Layout, scrolling and pool reuse | Change native width, font sizes, scale, style and height cap, then add/remove/reorder/fold quests. Every reservation shifts later blocks once, all content remains scrollable and native row labels/click targets work. Reuse freed rows for unrelated zones/achievements: no stale bar, count, tooltip or repeated height growth. Hide progress and release all companion space. | Pending |
+| Combat and zone dragging | Enter combat with bars present, change data/preferences, and exercise native in-place paints. Retain established geometry until a settled safe render; no protected-action errors or fresh reservations. Drag/reorder native zone groups, then release; cleanup and resumed layout leave no overlap, extra gap or repeating queue. | Pending |
+| API failure and recovery | On a development build, remove a required internal function or refuse a named hook. Install no partial hook set and keep the selected attached display hidden without touching native frames. Restore capabilities/reload and recover once. Recheck after every DaylightUI update; public Hook/Wrap infrastructure does not guarantee stable tracker internals. | Pending |
+
+## Earlier automated and package records
+
 Previous runtime-embedding development results on **2026-11-29**: **115 Lua cases and 16 Python cases
 passed**. Lua 5.1 syntax validation passed for all 13 project/test Lua files.
 The runtime embedding suite covers interior spacing, top/bottom/headerless
@@ -292,7 +484,7 @@ with `C_QuestLog.IsQuestFlaggedCompleted(id)`, which is a character completion c
 | Section scope and totals | Switch Progress bars and `/qzc sections current` / `all`. Verify All tracked categories defaults, saved scope, reset and no mutation for invalid values. In all scope test outdoor zones, Shadowfang Keep and Cooking; compare every total against its full Journey group, including quests outside the quest log. | Pending |
 | Overall scope and controls | Disable Show overall progress or `/qzc overall off`, then enable it. Verify all placements, saved booleans, reset-on behavior and no mutation for invalid commands. Compare the unique union of all known Journey groups for this character, including outdoor, dungeon and Cooking quests. Repeated IDs count once. | Pending |
 | Overall denominator and incomplete data | Verify overall follows the same Available/All eligible Quest count selection as the other bars. Exclude repeatables, unobtainable quests and unconfirmed alternatives. Objective-complete accepted quests remain in progress. Inject a missing/malformed entry: overall shows an incomplete state with no precise percentage; no partial result appears as ready. | Pending |
-| Native settings and sound | Verify eight clear native controls and one Display choice for Inside Questie, Above Questie and Separate window. Open/close settings, hover bars, update quest data and resize repeatedly: no repeated checkbox sounds, control reset or extra data requests. Native changes apply once; unchanged values do nothing; slash/reset updates notify only changed controls. | Pending |
+| Native settings and sound | Verify seven always-visible native controls, with Background opacity shown only for Separate window, and one Display choice for Inside, Above and Separate. Open/close settings, switch placement, hover bars, update quest data and resize repeatedly: no repeated checkbox sounds, empty control gap, control reset or extra data requests. Native changes apply once; unchanged values do nothing; slash/reset updates notify only changed controls. | Pending |
 | Overall batch lifecycle | Enable overall on a large inventory, then complete/abandon a quest or change eligibility while a calculation is running. Cancel stale work immediately and publish only a replacement result. Disable overall, reload, change zones and repeatedly resize/style the tracker; no stale timer result, unbounded backlog or layout-triggered rescan. Check responsiveness in and out of combat. | Pending |
 | Section mapping without invented zones | Test native quest-log heading overrides, dungeon aliases, unknown/mixed database groups, generic non-zone sorting and missing section capabilities while a usable tracker frame exists. Add no synthetic zone bar or current-zone summary inside Questie. Optional overall progress remains independent. Travel to another zone and verify no stale section progress. | Pending |
 | Orgrimmar without tracked zone quests | Travel to Orgrimmar with only Cooking/Barrens quests tracked. Inside Questie shows only eligible bars beneath those existing headings, plus Overall progress when enabled. Test both Current zone and All tracked categories. Disable overall: no Orgrimmar title, current-zone bar, empty summary container or reserved gap remains. | Pending |
@@ -315,7 +507,7 @@ with `C_QuestLog.IsQuestFlaggedCompleted(id)`, which is a character completion c
 | Unknown database entry | Test a missing/malformed entry and unsupported classification on a development build; no exact percentage or false 100%. | Pending |
 | Database update | Update Questie/QuestieDB, reload, recheck zone/parent index and category shape. No cached progress survives independently. | Pending |
 | Idle/performance | Observe addon CPU/memory over 10 idle minutes and a questing session. No periodic database scans, growing timer backlog or repeated chat errors. Record measurements. | Pending |
-| Packaging/install | Install the generated ZIP on a clean AddOns tree; confirm one top-level folder, standard TOC loading and no development/third-party files. | Pending |
+| Packaging/install | Install the development ZIP on a clean AddOns tree; confirm the main and optional DaylightUI companion folders, matching versions, correct TOC loading/dependencies and no research or third-party files. The main addon must load independently when DaylightUI is absent. | Pending |
 
 ## Acceptance boundaries
 

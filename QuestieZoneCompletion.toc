@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: Questie Zone Completion
-## Notes: Current-zone quest progress using Questie's known data.
+## Notes: Questie category and overall progress, with optional DaylightUI tracker support.
 ## Author: Brandon Henness and contributors
-## Version: 0.2.0-beta.10
-## OptionalDeps: Questie, QuestieDB
+## Version: 0.2.0-beta.14
+## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
 ## SavedVariablesPerCharacter: QuestieZoneCompletionDB
 ## Category: Quests
 ## X-License: GPL-3.0-only
