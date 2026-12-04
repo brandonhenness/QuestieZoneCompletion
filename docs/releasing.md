@@ -5,7 +5,7 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
-## v0.2.0-beta.14 preparation
+## v0.2.0-beta.14 release record
 
 Local release validation on **2026-12-03** passed **285 Lua cases and 24 Python
 cases**, Lua 5.1 syntax checks for all 19 project/test files, thirteen-file
@@ -17,7 +17,26 @@ the wider client matrix remain open, as disclosed in the release notes.
 
 The release archive contains the main addon and optional DaylightUI companion
 as sibling folders. No DaylightUI code, art or assets are bundled. Publication
-is performed by the tagged workflow after its validation job succeeds.
+completed through the tagged workflow after its validation job succeeded.
+
+Publication verified on **2026-12-03 (America/Los_Angeles)**:
+
+| Item | Confirmed result |
+| --- | --- |
+| Release commit | `377261a531fa63f15fc5de6e2ae20dd4570422fc`, pushed to `main` |
+| GitHub release | Published prerelease [v0.2.0-beta.14](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.14) |
+| Main CI | [47233302712](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/47233302712), succeeded |
+| Tagged workflow | [47233343995](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/47233343995), validation and publication succeeded |
+| CurseForge file | Upload accepted as [10024316](https://www.curseforge.com/wow/addons/questie-zone-completion/files/10024316); Beta, Forever `1.60.1`, version ID `17053`, type `88568` |
+| Artifact verification | GitHub ZIP, checksum, durable upload intent/receipt and downloadable CurseForge CDN ZIP agree; all thirteen members match the source and installed addon folders |
+
+Published ZIP SHA-256:
+`32a28a9f15f38d749337bd32bb0c951a9a921cdc4d5071a2599ed6eba6ebec70`.
+The local Windows ZIP has a different compressed archive hash with identical
+normalized members; use the published checksum as the distribution identity.
+Both manifests contain `0.2.0-beta.14`. This record confirms API acceptance
+and CDN availability; author-portal moderation status was not separately
+inspected. The agent did not operate the game client or install DaylightUI.
 
 ## v0.2.0-beta.10 release record
 

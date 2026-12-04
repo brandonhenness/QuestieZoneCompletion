@@ -58,6 +58,17 @@ does not complete every card scenario below or establish live DaylightUI
 validation. The same 285 Lua / 24 Python suite, 19-file syntax check and both
 source-contract harnesses passed again during release preparation.
 
+The requested **v0.2.0-beta.14 publication** completed from commit
+`377261a531fa63f15fc5de6e2ae20dd4570422fc` on 2026-12-03 in the user's timezone.
+Main CI and the tagged validation/publish workflow succeeded. GitHub published
+the beta, and CurseForge accepted file `10024316` for Forever `1.60.1` on the
+Beta channel. Downloaded GitHub and CurseForge CDN ZIP bytes are identical:
+`32a28a9f15f38d749337bd32bb0c951a9a921cdc4d5071a2599ed6eba6ebec70`.
+The published checksum and durable intent/receipt agree; all thirteen members
+and both stamped manifests match the validated source and installed folders.
+These package/distribution checks do not replace the remaining client matrix.
+See the [release record](releasing.md#v020-beta14-release-record).
+
 | Separate card scenario | Procedure and expected result | Status |
 | --- | --- | --- |
 | Card geometry and width independence | Select Separate window at ordinary fonts, then vary Questie's width/background settings. Keep a compact card with equal padding, gold header, readable title and count/percentage rows, 4-unit bars and consistent block gap. Card width does not follow the tracker. Check waiting/calculating/incomplete states without stale percentages or clipped text. | Pending |
