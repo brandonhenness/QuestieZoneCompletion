@@ -4,9 +4,9 @@
 
 A compact companion addon for **World of Warcraft: Forever**, using Questie's existing zone groups and eligibility rules.
 
-**Status:** Beta for WoW Forever. [GitHub release: v0.2.0-beta.14](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.14) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion).
+**Status:** Beta for WoW Forever. [GitHub release: v0.2.0-beta.15](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.15) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion).
 
-This beta adds optional DaylightUI tracker support, compatibility with Questie 12.18's sorting controls and a compact Separate window card. It preserves saved preferences and older Questie support. The user has reported the separate display working; wider in-game and DaylightUI checks remain open. See the [testing notes](docs/testing.md).
+This beta restores percentages and colored bars after Questie 12.19's Journey rewrite, including opening Journey from a progress bar. It retains older Questie support, optional DaylightUI integration, the compact Separate window and saved preferences. The user confirmed the gray-bar issue is fixed in-game; wider client and DaylightUI checks remain open. See the [testing notes](docs/testing.md).
 
 ## Features
 
@@ -24,7 +24,7 @@ This beta adds optional DaylightUI tracker support, compatibility with Questie 1
 Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow/addons/questie), and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) supporting contract 4. Install compatible Forever builds of both dependencies separately. See [integration details](docs/questie-integration.md) for inspected versions and internal interface requirements.
 
 1. Install compatible Forever builds of both dependencies.
-2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.14) or the CurseForge project when its file is available. CurseForge uploads can require processing before distribution.
+2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.15) or the CurseForge project when its file is available. CurseForge uploads can require processing before distribution.
 3. Extract the addon folders into `_forever_/Interface/AddOns/`. The main manifest belongs at `QuestieZoneCompletion/QuestieZoneCompletion.toc`; keep the sibling `QuestieZoneCompletion_DaylightUI` folder too if using DaylightUI.
 4. Restart the client and enable the addon at character selection.
 

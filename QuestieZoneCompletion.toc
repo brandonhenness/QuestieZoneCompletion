@@ -2,7 +2,7 @@
 ## Title: Questie Zone Completion
 ## Notes: Questie category and overall progress, with optional DaylightUI tracker support.
 ## Author: Brandon Henness and contributors
-## Version: 0.2.0-beta.14
+## Version: 0.2.0-beta.15
 ## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
 ## SavedVariablesPerCharacter: QuestieZoneCompletionDB
 ## Category: Quests

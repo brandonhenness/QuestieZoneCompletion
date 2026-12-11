@@ -1,5 +1,37 @@
 # Validation and manual test matrix
 
+## Questie 12.19 compatibility
+
+On **2026-12-11**, installed Questie **12.19.1** was checked after gray bars were
+reported. Its Journey rewrite removed the private zone classifier required by
+the previous adapter. Running that adapter against the installed new classifier
+reproduced unavailable progress; the compatibility patch restored exact fixture
+counts and percentages without changing tracker layout.
+
+Validation passed **296 Lua cases**, **24 Python release-tool cases**, and Lua
+5.1 syntax checks for **20 project/test files**. Twelve additional read-only
+checks executed the installed `JourneyQuestCategories.lua` with fictional data:
+total/available denominators, accepted quests and repeatables, prerequisite and
+exclusive-parent handling, completed-parent children, reputation exclusions,
+unknown categories, manual hiding, internal listing exclusions, map-only hiding
+and event exceptions. The old adapter fails the exact-count check; the patched
+adapter passes all twelve. New regression cases also cover modern Journey
+navigation and retain legacy category/navigation coverage. A runtime-only ZIP
+is available at `dist/QuestieZoneCompletion-questie-12.19-fix.zip`.
+
+The tested adapter was installed into the existing Forever addon on the same
+date. Only `QuestieZoneCompletion/QuestieAdapter.lua` was replaced and its bytes
+were verified against the source. The original is backed up under
+`.research/install-backups/questie-1219-fix-20261211/QuestieAdapter.lua`.
+Installed adapter SHA-256:
+`3b2bd2c4932d2264e8e6a6114e5e334eabe344d4b918401eb9241cc93654999c`.
+
+The user confirmed the patch fixed the reported issue in-game before requesting
+**v0.2.0-beta.15** publication. This is limited confirmation of the gray-bar
+repair; individual count comparisons, accept/turn-in transitions, `/qzc open`,
+both Quest count modes, Overall progress and DaylightUI still need the wider
+manual matrix. SavedVariables and upstream addon files are not part of the patch.
+
 ## Automated checks
 
 Run from the repository root with Lua 5.1 and Python 3.10+:

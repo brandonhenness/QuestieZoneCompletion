@@ -57,45 +57,43 @@ function Adapter:IsObjectiveOnlyUpdate(objectiveIndex, reason)
         and reason == triggers.QUEST_UPDATED or false
 end
 
-local function snapshot(groupId, groupName, questSet)
-    local zoneName = groupName or GetRealZoneText() or "Unknown zone"
-    if not Questie or not LibQuestieDB then
-        return failure("unavailable", "Questie and QuestieDB are required.", zoneName)
+local function questCategories(journey, db, quests)
+    local modules = QuestieLoader._modules
+    local classifier = modules.JourneyQuestCategories
+    if classifier ~= nil then
+        -- Questie 12.19 replaced the private zone tree with per-quest categories.
+        -- Read these directly: Collect builds UI nodes and can yield in a thread.
+        if type(classifier) ~= "table" or type(classifier.Get) ~= "function"
+            or type(classifier.IsListed) ~= "function" then error("Journey classification contract changed") end
+        local keys = {log = "a", available = "a", completed = "c", later = "p",
+            repeatable = "r", unobtainable = "u"}
+        local categories = {}
+        for id in pairs(quests) do
+            local group = {}
+            categories[id] = group
+            local listed = classifier.IsListed(id)
+            if type(listed) ~= "boolean" then error("Invalid Journey listing state") end
+            if not listed then
+                group.excluded = true
+            else
+                local category = classifier.Get(id)
+                if category ~= nil then
+                    local key = keys[category]
+                    if not key then error("Unknown Journey category") end
+                    group[key] = true
+                end
+                -- Breadcrumbs remain ordinary quests in the new classifier.
+                local breadcrumb = db.QueryQuestSingle(id, "breadcrumbForQuestId")
+                group.b = type(breadcrumb) == "number" and breadcrumb > 0
+            end
+        end
+        return categories
     end
-    if type(LibQuestieDB.RequireContract) ~= "function" or not LibQuestieDB.RequireContract(4) then
-        return failure("unavailable", "Update QuestieDB to a version supporting contract 4.", zoneName)
-    end
-    if not Questie.API or not Questie.API.isReady then
-        return failure("waiting", "Waiting for Questie to finish initializing.", zoneName)
-    end
-    if not C_QuestLog or type(C_QuestLog.IsQuestFlaggedCompleted) ~= "function"
-        or type(C_QuestLog.IsOnQuest) ~= "function" then
-        return failure("unavailable", "The Forever character quest APIs are unavailable.", zoneName)
-    end
-    local journey, db = import("QuestieJourney"), import("QuestieDB")
-    if type(journey.zoneMap) ~= "table" or type(journey.private) ~= "table"
-        or type(journey.private.questsByZone) ~= "table"
-        or type(journey.private.questsByZone.CategorizeQuests) ~= "function"
-        or type(db.QuestPointers) ~= "table" or type(db.QueryQuestSingle) ~= "function"
-        or type(db.IsRepeatable) ~= "function" or type(db.IsDoableVerbose) ~= "function"
-        or type(db.IsDailyQuest) ~= "function" or type(db.IsWeeklyQuest) ~= "function"
-        or type(db.IsMonthlyQuest) ~= "function"
-        or type(db.DoableStates) ~= "table" then
+    local byZone = type(journey.private) == "table" and journey.private.questsByZone
+    if type(byZone) ~= "table" or type(byZone.CategorizeQuests) ~= "function" then
         error("Journey classification contract changed")
     end
-    local zoneId, quests = groupId, questSet
-    if quests == nil then
-        local player, zones = import("QuestiePlayer"), import("ZoneDB")
-        zoneId = groupId or player:GetCurrentZoneId()
-        if not zoneId then return failure("incomplete", "The current zone could not be resolved.", zoneName) end
-        -- Journey groups subzones and alternative dungeon areas under their parent area.
-        if groupId == nil then zoneId = zones:GetParentZoneId(zoneId) or zoneId end
-        quests = journey.zoneMap[zoneId]
-    end
-    if type(quests) ~= "table" or not next(quests) then
-        return failure("incomplete", "Questie has no known quest group for this zone.", zoneName)
-    end
-    local tree = journey.private.questsByZone:CategorizeQuests(quests)
+    local tree = byZone:CategorizeQuests(quests)
     if type(tree) ~= "table" then error("Journey returned no categories") end
     local categories, present = {}, {}
     for _, group in ipairs(tree) do
@@ -116,6 +114,46 @@ local function snapshot(groupId, groupName, questSet)
     for _, key in ipairs({ "a", "c", "p", "r", "u", "b" }) do
         if not present[key] then error("Missing Journey category") end
     end
+    return categories
+end
+
+local function snapshot(groupId, groupName, questSet)
+    local zoneName = groupName or GetRealZoneText() or "Unknown zone"
+    if not Questie or not LibQuestieDB then
+        return failure("unavailable", "Questie and QuestieDB are required.", zoneName)
+    end
+    if type(LibQuestieDB.RequireContract) ~= "function" or not LibQuestieDB.RequireContract(4) then
+        return failure("unavailable", "Update QuestieDB to a version supporting contract 4.", zoneName)
+    end
+    if not Questie.API or not Questie.API.isReady then
+        return failure("waiting", "Waiting for Questie to finish initializing.", zoneName)
+    end
+    if not C_QuestLog or type(C_QuestLog.IsQuestFlaggedCompleted) ~= "function"
+        or type(C_QuestLog.IsOnQuest) ~= "function" then
+        return failure("unavailable", "The Forever character quest APIs are unavailable.", zoneName)
+    end
+    local journey, db = import("QuestieJourney"), import("QuestieDB")
+    if type(journey.zoneMap) ~= "table"
+        or type(db.QuestPointers) ~= "table" or type(db.QueryQuestSingle) ~= "function"
+        or type(db.IsRepeatable) ~= "function" or type(db.IsDoableVerbose) ~= "function"
+        or type(db.IsDailyQuest) ~= "function" or type(db.IsWeeklyQuest) ~= "function"
+        or type(db.IsMonthlyQuest) ~= "function"
+        or type(db.DoableStates) ~= "table" then
+        error("Journey classification contract changed")
+    end
+    local zoneId, quests = groupId, questSet
+    if quests == nil then
+        local player, zones = import("QuestiePlayer"), import("ZoneDB")
+        zoneId = groupId or player:GetCurrentZoneId()
+        if not zoneId then return failure("incomplete", "The current zone could not be resolved.", zoneName) end
+        -- Journey groups subzones and alternative dungeon areas under their parent area.
+        if groupId == nil then zoneId = zones:GetParentZoneId(zoneId) or zoneId end
+        quests = journey.zoneMap[zoneId]
+    end
+    if type(quests) ~= "table" or not next(quests) then
+        return failure("incomplete", "Questie has no known quest group for this zone.", zoneName)
+    end
+    local categories = questCategories(journey, db, quests)
     local result = { status = "ready", zoneName = zoneName, zoneId = zoneId, quests = {} }
     for id in pairs(quests) do
         local record = { id = id }
@@ -129,6 +167,8 @@ local function snapshot(groupId, groupName, questSet)
         local name = db.QuestPointers[id] and db.QueryQuestSingle(id, "name")
         if primaryCount > 1 or type(name) ~= "string" or name == "" then
             record.unknown = true
+        elseif group.excluded then
+            record.eligible = false
         else
             local repeatable = db.IsRepeatable(id)
             local daily, weekly, monthly = db.IsDailyQuest(id), db.IsWeeklyQuest(id), db.IsMonthlyQuest(id)
@@ -708,6 +748,18 @@ function Adapter:OpenJourney()
             return "Questie is not ready yet."
         end
         local journey = import("QuestieJourney")
+        -- Questie 12.19 replaced the AceGUI tabs with a lazy-built window.
+        -- Its opening entry point selects the zone view without toggling an
+        -- already-open window closed or reaching into that window's state.
+        if type(journey.OpenTab) == "function" then
+            if type(journey.IsShown) ~= "function" then
+                return "Questie's Journey interface changed. Update both addons."
+            end
+            if journey.OpenTab("zone") ~= true or not journey:IsShown() then
+                return "Questie's Journey is not ready yet."
+            end
+            return
+        end
         local tabs = journey.tabGroup
         if type(journey.IsShown) ~= "function" or type(journey.ToggleJourneyWindow) ~= "function"
             or type(tabs) ~= "table" or type(tabs.SelectTab) ~= "function" or type(tabs.tablist) ~= "table" then

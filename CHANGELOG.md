@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-beta.15
+
+Fixes gray progress bars after updating to Questie 12.19. Requires compatible **Questie** and **QuestieDB** builds for **World of Warcraft: Forever**.
+
+- Restore zone, tracked-category and overall percentages with Questie 12.19's new Journey classifier. Keep support for the older category tree, confirmed character completions and both quest-count modes.
+- Restore clicking progress bars and `/qzc open` with Questie's new Journey window.
+- Preserve saved preferences and the existing Questie and optional DaylightUI layouts.
+
+Validation: **296 Lua cases and 24 release-tool cases passed**, plus Lua 5.1 syntax checks for 20 project/test files, package validation and **12 checks against the installed Questie 12.19.1 classifier**. The user confirmed the patch fixed the reported issue in-game. This remains a **beta**: wider client and DaylightUI verification are still pending.
+
 ## 0.2.0-beta.14
 
 Adds optional DaylightUI support, restores category bars with Questie 12.18, and refreshes the separate display. Requires compatible **Questie** and **QuestieDB** builds for **World of Warcraft: Forever**.

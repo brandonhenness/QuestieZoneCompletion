@@ -43,6 +43,39 @@ Current position comes from [`QuestiePlayer:GetCurrentZoneId()`](https://github.
 
 ## Classification and completion
 
+### Questie 12.19 compatibility
+
+On 2026-12-11, the locally installed Questie `12.19.1` was inspected after all
+tracked bars became gray. This version removes
+`QuestieJourney.private.questsByZone:CategorizeQuests`. The old adapter therefore
+returned unavailable progress for every group. The renderer correctly withheld
+percentages and colored segments for that state.
+
+When the existing `JourneyQuestCategories` module is present, the adapter now
+uses its checked `IsListed(questId)` and `Get(questId)` functions. `log` and
+`available` map to the eligible available population, `completed` to historical
+completion candidates, `later` to missing requirements, and `repeatable` and
+`unobtainable` to their exclusions. Game character APIs still establish actual
+completion and accepted status. Internal listing exclusions are respected;
+missing pointers/names and unsupported categories still prevent exact progress.
+Manual hiding remains an overlay, and breadcrumb metadata comes from
+`QueryQuestSingle(id, "breadcrumbForQuestId")`. No Journey UI tree is constructed,
+no yielding `Collect` operation is called, and no upstream data is changed.
+
+Older Questie versions retain the category-tree path documented below. If a
+modern module is present but incompatible, the adapter fails safely rather than
+using stale legacy categories. Both paths feed the same counting rules for
+current-zone, tracked-category, overall and DaylightUI progress.
+
+Journey navigation now prefers the checked `QuestieJourney.OpenTab("zone")`
+entry point, which opens the new Quests view for the current zone. Legacy
+versions retain their AceGUI Quests by Zone selection. Combat/readiness guards
+remain in place.
+
+The new path was tested with fictional character/database fixtures executing
+the installed classifier source. These checks are not in-game verification;
+see [validation notes](testing.md#questie-1219-compatibility).
+
 [`QuestieJourney.private.questsByZone:CategorizeQuests(questSet)`](https://github.com/Questie/Questie/blob/81dd55a3fafc5eac262eff618340b2bb2e98591f/Modules/Journey/tabs/QuestsByZone/QuestsByZone.lua#L177) returns category nodes containing `{value = category, children = {{value = questId, ...}, ...}}`:
 
 | Value | Journey category | Addon policy |

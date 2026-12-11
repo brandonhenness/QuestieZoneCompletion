@@ -23,6 +23,7 @@ return function(test, equal)
         db.QueryQuestSingle = function(id, key)
             local record = fixture.records[id]
             if key == "name" then return record and record.name end
+            if key == "breadcrumbForQuestId" then return record and record.breadcrumbForQuestId end
             error("Unexpected field query: " .. tostring(key))
         end
         db.IsRepeatable = function(id) return fixture.records[id].repeatable == true end
@@ -180,8 +181,134 @@ return function(test, equal)
                 return result
             end
         end
+        function fixture:modern()
+            self.journey.private = nil
+            self.categories, self.unlisted, self.classified = {}, {}, {}
+            self.modules.JourneyQuestCategories = {
+                IsListed = function(id) return db.QuestPointers[id] ~= nil and not self.unlisted[id] end,
+                Get = function(id)
+                    self.classified[id] = (self.classified[id] or 0) + 1
+                    return self.categories[id]
+                end,
+                Collect = function() error("UI classification must not run or yield") end,
+            }
+            return self
+        end
         return fixture
     end
+
+    test("Questie 12.19 per-quest categories restore counts and percentages without the old zone tree", function()
+        local f = fresh():modern()
+        for id = 101, 108 do f:add(id) end
+        f.categories = {[101] = "completed", [102] = "log", [103] = "available", [104] = "later",
+            [105] = "repeatable", [106] = "unobtainable", [107] = "completed", [108] = "completed"}
+        f.completed[101], f.active[102], f.active[108] = true, true, true
+        f.records[105].repeatable = true
+        local total = f:progress("total")
+        equal(total.status, "ready")
+        equal(total.completed, 1)
+        equal(total.inProgress, 2)
+        equal(total.available, 1)
+        equal(total.missingRequirements, 1)
+        equal(total.repeatable, 1)
+        equal(total.unobtainable, 1)
+        equal(total.alternatives, 1)
+        equal(total.total, 5)
+        equal(total.percent, 20)
+        local available = f:progress("available")
+        equal(available.total, 4)
+        equal(available.percent, 25)
+        equal(f.ns.Adapter:GetGroupSnapshot(12, "Category").status, "ready")
+        local batch = f.ns.ZoneProgress.Calculate(f.ns.Adapter:GetQuestSnapshot({101, 102, 103, 104, 105, 106, 107, 108}), "total")
+        equal(batch.status, "ready")
+        equal(batch.percent, total.percent)
+        equal(batch.total, total.total)
+    end)
+
+    test("modern hidden and breadcrumb quests keep their primary category without duplicate counts", function()
+        local f = fresh():modern()
+        f:add(101, "", {breadcrumbForQuestId = 102}):add(102)
+        f.categories = {[101] = "available", [102] = "completed"}
+        f.completed[102] = true
+        Questie.db.char.hidden = {[101] = true, [102] = true}
+        local result = f:progress()
+        equal(result.status, "ready")
+        equal(result.breadcrumbs, 1)
+        equal(result.total, 2)
+        equal(result.percent, 50)
+    end)
+
+    test("modern listing exclusions follow Journey while absent pointers remain unknown", function()
+        local f = fresh():modern()
+        f:add(101):add(102)
+        f.categories[101], f.unlisted[102] = "available", true
+        local result = f:progress()
+        equal(result.status, "ready")
+        equal(result.total, 1)
+        equal(result.excluded, 1)
+        equal(f.classified[102], nil)
+        f.db.QuestPointers[102] = nil
+        result = f:progress()
+        equal(result.status, "incomplete")
+        equal(result.unknown, 1)
+        equal(result.percent, nil)
+    end)
+
+    test("modern categories never use Questie history or objective readiness as completion", function()
+        local f = fresh():modern()
+        f:add(101):add(102)
+        f.categories = {[101] = "log", [102] = "available"}
+        Questie.db.char.complete[101] = true
+        f.active[101] = true
+        local result = f:progress()
+        equal(result.status, "ready")
+        equal(result.completed, 0)
+        equal(result.inProgress, 1)
+        equal(result.percent, 0)
+        f.completed[101] = true
+        equal(f:progress().percent, 50)
+        equal(f:progress().inProgress, 0)
+    end)
+
+    test("modern reset quests stay excluded in every category", function()
+        local f = fresh():modern()
+        f:add(101):add(102, "", {daily = true}):add(103, "", {weekly = true}):add(104, "", {monthly = true})
+        f.categories = {[101] = "available", [102] = "completed", [103] = "log", [104] = "later"}
+        local result = f:progress()
+        equal(result.status, "ready")
+        equal(result.total, 1)
+        equal(result.repeatable, 3)
+    end)
+
+    test("modern absent categories retain verified omissions and suppress unknown percentages", function()
+        local f = fresh():modern()
+        f:add(101):add(102, "", {reason = f.db.DoableStates.WRONG_CLASS}):add(103)
+        f.categories[101] = "available"
+        local result = f:progress()
+        equal(result.status, "incomplete")
+        equal(result.excluded, 1)
+        equal(result.unknown, 1)
+        equal(result.percent, nil)
+    end)
+
+    test("changed modern interfaces cannot fall through to stale legacy categories", function()
+        for _, mutate in ipairs({
+            function(f) f.modules.JourneyQuestCategories.Get = nil end,
+            function(f) f.modules.JourneyQuestCategories.IsListed = nil end,
+            function(f) f.modules.JourneyQuestCategories.IsListed = function() return nil end end,
+            function(f) f.modules.JourneyQuestCategories.Get = function() return "new-category" end end,
+            function(f) f.modules.JourneyQuestCategories.Get = function() error("Changed contract") end end,
+        }) do
+            local f = fresh()
+            local legacy = f.journey.private
+            f:modern()
+            f.journey.private = legacy
+            f:add(101, "a")
+            mutate(f)
+            equal(f:progress().status, "unavailable")
+            equal(f:progress().percent, nil)
+        end
+    end)
 
     test("adapter counts character-confirmed completions and future requirements", function()
         local f = fresh()
