@@ -5,6 +5,35 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
+## v0.2.0-beta.15 release record
+
+The user confirmed the Questie 12.19 gray-bar repair in-game before requesting
+publication. Local validation passed **296 Lua cases and 24 Python cases**, Lua
+5.1 syntax checks for **20 project/test files**, package validation and **12
+checks executing the installed Questie 12.19.1 classifier**. The
+[authenticated CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/48880503404)
+passed before tagging. Wider client and DaylightUI verification remain open.
+
+Publication verified on **2026-12-11 (America/Los_Angeles)**:
+
+| Item | Confirmed result |
+| --- | --- |
+| Release commit | `c72fb35f5a7255442949690e885953d3ac9464f5`, pushed to `main` |
+| GitHub release | Published prerelease [v0.2.0-beta.15](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.15) |
+| Main CI | [48880644438](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/48880644438), succeeded |
+| Tagged workflow | [48880645092](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/48880645092), validation and publication succeeded |
+| CurseForge file | Upload accepted as [10226570](https://www.curseforge.com/wow/addons/questie-zone-completion/files/10226570); Beta, Forever `1.60.1`, version ID `17053`, type `88568` |
+| Artifact verification | GitHub ZIP, checksum, durable upload intent/receipt and downloadable CurseForge CDN ZIP agree; all thirteen members match the source and installed addon folders |
+
+Published ZIP SHA-256:
+`e5d567d97d265e23dca5c9f635fae2dd552aba7be93f14b33879ad4d1fde1545`.
+The local Windows ZIP has different compressed bytes with identical normalized
+members; use the published checksum as the distribution identity. Both
+manifests contain `0.2.0-beta.15`; the installed manifests were updated after
+backup. This record confirms API acceptance and CDN availability; author-portal
+moderation status was not separately inspected. SavedVariables and upstream
+addon files were not changed.
+
 ## v0.2.0-beta.14 release record
 
 Local release validation on **2026-12-03** passed **285 Lua cases and 24 Python
@@ -200,7 +229,7 @@ before creating the GitHub draft, rather than silently skipping the upload.
    python tools/package.py
    lua5.1 tests/run.lua
    python -m unittest discover -s tests -p 'test_*.py' -v
-   python tools/package.py --version v0.2.0-beta.14 --output dist/QuestieZoneCompletion-v0.2.0-beta.14-forever.zip
+   python tools/package.py --version v0.2.0-beta.15 --output dist/QuestieZoneCompletion-v0.2.0-beta.15-forever.zip
    ```
 
    Lua executable names vary locally. CI additionally compiles every Lua file
@@ -208,8 +237,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 4. Commit the reviewed changes, then create and push the deliberate version tag:
 
    ```powershell
-   git tag -a v0.2.0-beta.14 -m 'Questie Zone Completion 0.2.0 beta 14'
-   git push origin v0.2.0-beta.14
+   git tag -a v0.2.0-beta.15 -m 'Questie Zone Completion 0.2.0 beta 15'
+   git push origin v0.2.0-beta.15
    ```
 
 5. Inspect Actions validation, archive contents, SHA-256 and the GitHub Release.

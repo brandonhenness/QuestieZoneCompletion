@@ -32,6 +32,19 @@ repair; individual count comparisons, accept/turn-in transitions, `/qzc open`,
 both Quest count modes, Overall progress and DaylightUI still need the wider
 manual matrix. SavedVariables and upstream addon files are not part of the patch.
 
+Publication completed on **2026-12-11** from commit
+`c72fb35f5a7255442949690e885953d3ac9464f5`. Main CI and the tagged validation
+and publication jobs succeeded. GitHub published **v0.2.0-beta.15** and
+CurseForge accepted file **10226570** on the Beta channel for Forever `1.60.1`.
+The GitHub ZIP, checksum, upload intent/receipt and downloaded CurseForge CDN
+ZIP agree on SHA-256
+`e5d567d97d265e23dca5c9f635fae2dd552aba7be93f14b33879ad4d1fde1545`.
+All thirteen members match the validated source and installed addon folders,
+including both beta.15 manifests. The original installed manifests were backed
+up under `.research/install-backups/beta15-manifests-20261211/`. Author-portal
+moderation status was not separately inspected. See the
+[release record](releasing.md#v020-beta15-release-record).
+
 ## Automated checks
 
 Run from the repository root with Lua 5.1 and Python 3.10+:
