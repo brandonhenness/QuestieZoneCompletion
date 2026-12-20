@@ -5,6 +5,31 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
+## v0.2.0-beta.16 release record
+
+The **2026-12-20** release adds tracker-synced and independent text sizes
+and an optional DaylightUI settings page. The [validation record](testing.md#daylightui-settings-page)
+covers 355 Lua cases, 25 Python cases, syntax checks for 22 Lua files
+and simulated DaylightUI 2.5.2 and 3.0.1 menus with and without Quests.
+In-game menu, text layout and combat checks remain open.
+
+| Item | Confirmed result |
+| --- | --- |
+| Release commit | [`52e2870`](https://github.com/brandonhenness/QuestieZoneCompletion/commit/52e28701ff9075704092ba9d27cc4f66c5366c12) on `main` |
+| GitHub release | Published prerelease [v0.2.0-beta.16](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.16) |
+| GitHub Actions | [CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/50613233592), [main CI](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/50613414105) and [tag validation and publishing](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/50613416751) passed |
+| CurseForge file | [10465108](https://www.curseforge.com/wow/addons/questie-zone-completion/files/10465108), Beta for Forever `1.60.1`, version ID `17053`, type `88568` |
+| Moderation | The author portal showed **Under Review** after upload. Public listing approval was still pending at the time of this check. |
+| Dependencies | The author portal lists Questie and QuestieDB as required dependencies |
+
+The GitHub ZIP, checksum, upload intent, receipt and downloaded CurseForge
+ZIP agree on SHA-256
+`2fd1ced731bc3e4bca6007793e0eecc2f39a69f61fa54ff0f44636e78831018a`.
+All 14 archive members match the tagged source and installed addon folders
+after normalizing line endings. Both installed manifests were backed up under
+`.research/install-backups/beta16-manifests-20261220T102842Z/` and updated to
+beta.16. SavedVariables and other addons were untouched.
+
 ## v0.2.0-beta.15 release record
 
 The user confirmed the Questie 12.19 gray-bar repair in-game before requesting
