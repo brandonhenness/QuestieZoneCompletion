@@ -28,7 +28,7 @@ The development package is `dist/QuestieZoneCompletion-daylight-settings-dev-for
 All 14 installed files matched the validated ZIP after line-ending normalization.
 Previous copies and the install receipt are under
 `.research/install-backups/daylight-menu-20261220T102155Z/`. SavedVariables and
-other addons were untouched. Both manifests still report beta.15.
+other addons were untouched. Both manifests reported beta.15 at this stage.
 
 DaylightUI is absent from the local client. In-game checks remain open.
 
@@ -39,7 +39,7 @@ DaylightUI is absent from the local client. In-game checks remain open.
 - Check the sync warning's visibility, all three choices and Escape, including
   opening Questie settings. Verify that no protected-action errors occur.
 
-## Text-size controls in development
+## Beta.16 text-size controls
 
 On **2026-12-20**, the tracker font controls in installed Questie **12.21.0**
 and Forever's native Settings implementation were inspected. Questie's header

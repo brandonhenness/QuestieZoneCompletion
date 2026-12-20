@@ -4,11 +4,9 @@
 
 A compact companion addon for **World of Warcraft: Forever**, using Questie's existing zone groups and eligibility rules.
 
-**Status:** Beta for WoW Forever. [GitHub release: v0.2.0-beta.15](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.15) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion).
+**WoW Forever beta** · [GitHub release v0.2.0-beta.16](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.16) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion)
 
-This beta restores percentages and colored bars after Questie 12.19's Journey rewrite, including opening Journey from a progress bar. It retains older Questie support, optional DaylightUI integration, the compact Separate window and saved preferences. The user confirmed the gray-bar issue is fixed in-game; wider client and DaylightUI checks remain open. See the [testing notes](docs/testing.md).
-
-The **DaylightUI settings page**, tracker text-size sync and independent text-size slider are available in the development build. They are not included in the published beta.15 package.
+**New in beta.16** — Adjust progress text from 8 to 32 points or keep it synced with your tracker. Open `/qzc config` or use the new DaylightUI settings page. See the [testing notes](docs/testing.md) for pending in-game checks.
 
 ## Features
 
@@ -26,7 +24,7 @@ The **DaylightUI settings page**, tracker text-size sync and independent text-si
 Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow/addons/questie), and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) supporting contract 4. Install compatible Forever builds of both dependencies separately. See [integration details](docs/questie-integration.md) for inspected versions and internal interface requirements.
 
 1. Install compatible Forever builds of both dependencies.
-2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.15) or the CurseForge project when its file is available. CurseForge uploads can require processing before distribution.
+2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.16) or [CurseForge Files](https://www.curseforge.com/wow/addons/questie-zone-completion/files/all).
 3. Extract the addon folders into `_forever_/Interface/AddOns/`. The main manifest belongs at `QuestieZoneCompletion/QuestieZoneCompletion.toc`; keep the sibling `QuestieZoneCompletion_DaylightUI` folder too if using DaylightUI.
 4. Restart the client and enable the addon at character selection.
 
@@ -34,7 +32,7 @@ Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow
 
 If you use [DaylightUI](https://github.com/dayightt/DaylightUI), install both addon folders and enable **Questie Zone Completion (DaylightUI Plugin)** in the AddOns list. DaylightUI is optional.
 
-In the development build, open **DaylightUI → General → Plugins → Questie Zone Completion → Open**. This page and `/qzc config` share the same per-character settings. The page works with DaylightUI core alone, even when you use Questie's tracker. Enable DaylightUI's **Quests** module to use its tracker.
+Open **DaylightUI → General → Plugins → Questie Zone Completion → Open**. This page and `/qzc config` share the same per-character settings. The page works with DaylightUI core alone, even when you use Questie's tracker. Enable DaylightUI's **Quests** module to use its tracker.
 
 When DaylightUI's own tracker is selected, **Display** reads **Inside DaylightUI** or **Above DaylightUI**. Inside adds bars only to existing, reliably mapped zone/category headings, plus optional Overall progress beneath the existing Quests header. Hiding zone names does not create replacement headings, and an empty tracker with its Quests header omitted has no overall bar. Above shows the current-zone and optional overall summaries above DaylightUI; Separate window keeps its existing behavior. Selecting Questie's tracker in DaylightUI returns attached progress to Questie; accept DaylightUI's reload prompt when requested so Questie can initialize its tracker.
 
@@ -46,9 +44,9 @@ With **Sync text size with tracker** enabled, DaylightUI progress follows its na
 
 The addon defaults to **Display: Inside Questie**, **Progress bars: All tracked categories**, **Quest count: Available quests**, and **Show overall progress** enabled. Compact counts and bars appear beneath Questie's matching native headings, with no second **Zone Completion** header. They follow Questie's visibility and collapse controls. Hold **Ctrl** and drag to reposition the group.
 
-**Sync text size with tracker** is enabled by default. Counts, percentages and zone/Overall titles follow Questie's **Font Size for Zone Names**; this addon's header follows its header size. When DaylightUI's tracker is active, progress follows DaylightUI's zone-name size instead. Changes apply automatically.
+**Sync text size with tracker** is enabled by default. To resize Questie's zone names and progress numbers together, change **Questie → Tracker → Font Size for Zone Names**. The addon header follows Questie's header size. DaylightUI's tracker uses its own zone-name size.
 
-To choose an independent size, open `/qzc config` and turn sync off. A warning recommends changing the tracker setting instead: **Questie settings** opens Questie's Tracker options while keeping sync on, **Keep syncing** cancels, and **Use custom size** unlocks the **8–32 point Text size** slider. Your manual choice is preserved when sync is re-enabled.
+To resize just the progress text, type `/qzc config`, uncheck **Sync text size with tracker**, choose **Use custom size** and adjust the **Text size** slider (8–32 points). Your character remembers that size even if you turn sync back on. Choosing **Questie settings** opens Questie's Tracker options and keeps sync on.
 
 Counts stay beside the heading when they fit and use their own row when needed, for both synced and manual sizes. Wrapped numbers receive enough space above the progress bar, including at larger sizes and in narrow trackers. Attached font and layout changes wait until combat or tracker dragging/resizing ends.
 

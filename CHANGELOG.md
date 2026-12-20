@@ -1,14 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.16
 
-- Open the full settings page from **DaylightUI → General → Plugins → Questie Zone Completion → Open**. It shares per-character preferences with WoW's AddOns menu and works without DaylightUI's Quests module.
-- Add **Sync text size with tracker**, enabled by default. Progress numbers follow the live **zone-name** size in Questie or DaylightUI; the addon's header retains Questie's header size.
-- Add a per-character **Text size** slider from 8 to 32 points, enabled when sync is off. Keep the saved manual size when toggling sync and apply it to this addon's text in every placement.
-- Recommend changing Questie's zone-name size before disabling sync, with **Questie settings**, **Keep syncing** and **Use custom size** choices in a native warning dialog.
-- Reserve space for larger counts so they clear progress bars and following quest rows; keep geometry changes deferred during combat or tracker interaction.
-- Keep Overall progress inline when its heading and counts fit, including when toggling text-size sync without changing the effective size.
-- Keep larger synced progress numbers visible using the same measured count rows and wrapping as manual text.
+**You can now make the progress text bigger.** Type `/qzc config`, uncheck **Sync text size with tracker**, choose **Use custom size**, then adjust **Text size** from 8 to 32 points. Each character remembers its own size, even if you turn sync back on.
+
+- Sync is on by default. To resize Questie's zone names and your progress numbers together, change **Questie → Tracker → Font Size for Zone Names**. The **Questie settings** button in the confirmation dialog opens that page. DaylightUI's tracker uses its own zone-name size.
+- Counts and percentages stay beside the heading when they fit. Larger text gets room above the bar, including in narrow trackers.
+- **DaylightUI → General → Plugins → Questie Zone Completion → Open** now offers the same settings as WoW's AddOns menu. This works with DaylightUI core alone, even if you use Questie's tracker.
+
+Requires **Questie** and **QuestieDB** for **World of Warcraft: Forever**. Automated tests passed, including simulated settings interactions with DaylightUI 2.5.2 and 3.0.1. In-game checks of the new menus and text layout are still pending.
 
 ## 0.2.0-beta.15
 

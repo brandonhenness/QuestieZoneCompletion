@@ -231,7 +231,7 @@ before creating the GitHub draft, rather than silently skipping the upload.
    python tools/package.py
    lua5.1 tests/run.lua
    python -m unittest discover -s tests -p 'test_*.py' -v
-   python tools/package.py --version v0.2.0-beta.15 --output dist/QuestieZoneCompletion-v0.2.0-beta.15-forever.zip
+   python tools/package.py --version v0.2.0-beta.16 --output dist/QuestieZoneCompletion-v0.2.0-beta.16-forever.zip
    ```
 
    Lua executable names vary locally. CI additionally compiles every Lua file
@@ -239,8 +239,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 4. Commit the reviewed changes, then create and push the deliberate version tag:
 
    ```powershell
-   git tag -a v0.2.0-beta.15 -m 'Questie Zone Completion 0.2.0 beta 15'
-   git push origin v0.2.0-beta.15
+   git tag -a v0.2.0-beta.16 -m 'Questie Zone Completion 0.2.0 beta 16'
+   git push origin v0.2.0-beta.16
    ```
 
 5. Inspect Actions validation, archive contents, SHA-256 and the GitHub Release.
