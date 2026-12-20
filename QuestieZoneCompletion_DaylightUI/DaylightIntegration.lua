@@ -33,9 +33,8 @@ end
 
 local function textSizes(sizes)
     sizes = type(sizes) == "table" and sizes or {}
-    local title = ns.Config.GetTextSize(number(sizes.zone) > 0 and sizes.zone or nil, 12)
-    local body = ns.Config.GetTextSize(number(sizes.objective) > 0 and sizes.objective or nil, title)
-    return title, body
+    local size = ns.Config.GetTextSize(number(sizes.zone) > 0 and sizes.zone or nil, 12)
+    return size, size
 end
 
 local function ready(p)
@@ -278,7 +277,6 @@ local function textWidth(text, size)
 end
 
 local function countBelow(title, size, body, width, count, scale, nativeHeading)
-    if ns.settings.syncTextSize ~= false then return false end
     local titleWidth = textWidth(title, size) * (nativeHeading and 1 or scale)
     return titleWidth + textWidth(count, body) * scale + 10 > width
 end

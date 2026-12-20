@@ -99,7 +99,96 @@ local function apply()
     Config.RefreshControls()
 end
 
+local TEXT_SYNC_POPUP = "QUESTIE_ZONE_COMPLETION_DISABLE_TEXT_SYNC"
+local pendingTextSync
+local textSyncRecommendation = "For the best match, change Zone name text size in Questie > Tracker settings instead."
+
+local function trackerTextRecommendation()
+    local integration = ns.DaylightIntegration
+    if integration and type(integration.IsSelected) == "function" then
+        local ok, selected = pcall(integration.IsSelected, integration)
+        if ok and selected == true then
+            return textSyncRecommendation .. "\n\nDaylightUI currently supplies the synced zone text size. Change DaylightUI's text settings instead."
+        end
+    end
+    return textSyncRecommendation
+end
+
+local function cancelTextSyncWarning()
+    local pending = pendingTextSync
+    pendingTextSync = nil
+    if pending and type(StaticPopup_Hide) == "function" then
+        pcall(StaticPopup_Hide, TEXT_SYNC_POPUP, pending)
+    end
+end
+
+local function consumeTextSyncWarning(data)
+    if not data or pendingTextSync ~= data then return false end
+    pendingTextSync = nil
+    return ns.settings == data.settings and ns.settings.syncTextSize == true
+end
+
+local textSyncDialog = {
+    text = textSyncRecommendation .. "\n\nDisable sync and use a custom text size?",
+    button1 = "Use custom size",
+    button2 = "Keep syncing",
+    button3 = "Questie settings",
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    OnAccept = function(_, data)
+        if not consumeTextSyncWarning(data) then return end
+        ns.settings.syncTextSize = false
+        -- This is a deferred change, after the initiating native setter returned.
+        -- Notify once so the checkbox and its dependent slider update together.
+        apply()
+        ns:RequestRefresh()
+    end,
+    OnCancel = function(_, data)
+        if pendingTextSync == data then pendingTextSync = nil end
+    end,
+    OnHide = function(_, data)
+        if pendingTextSync == data then pendingTextSync = nil end
+    end,
+    OnAlt = function(_, data)
+        if not consumeTextSyncWarning(data) then return end
+        local adapter = ns.Adapter
+        if not adapter or type(adapter.OpenTrackerSettings) ~= "function" then
+            ns:Print("Open Options > AddOns > Questie > Tracker to change Zone name text size.")
+            return
+        end
+        local ok, opened, reason = pcall(adapter.OpenTrackerSettings, adapter)
+        if not ok or opened ~= true then
+            ns:Print(ok and reason or "Questie's tracker settings could not be opened. Use Options > AddOns > Questie > Tracker.")
+        end
+    end,
+}
+
+local function requestCustomTextSize()
+    if pendingTextSync then return end
+    local recommendation = trackerTextRecommendation()
+    if type(StaticPopupDialogs) ~= "table" or type(StaticPopup_Show) ~= "function"
+        or type(StaticPopup_Hide) ~= "function" then
+        ns:Print(recommendation .. " The text-size warning is unavailable; syncing remains enabled.")
+        return
+    end
+    if StaticPopupDialogs[TEXT_SYNC_POPUP] and StaticPopupDialogs[TEXT_SYNC_POPUP] ~= textSyncDialog then
+        ns:Print("The text-size warning could not be registered; syncing remains enabled. " .. recommendation)
+        return
+    end
+    textSyncDialog.text = recommendation .. "\n\nDisable sync and use a custom text size?"
+    StaticPopupDialogs[TEXT_SYNC_POPUP] = textSyncDialog
+    local data = {settings = ns.settings}
+    pendingTextSync = data
+    local ok, dialog = pcall(StaticPopup_Show, TEXT_SYNC_POPUP, nil, nil, data)
+    if not ok or not dialog then
+        if pendingTextSync == data then cancelTextSyncWarning() end
+        ns:Print("The text-size warning could not be shown; syncing remains enabled. " .. recommendation)
+    end
+end
+
 function Config.Reset()
+    cancelTextSyncWarning()
     for key in pairs(ns.settings) do ns.settings[key] = nil end
     for key, value in pairs(defaults) do ns.settings[key] = value end
     apply()
@@ -135,6 +224,7 @@ local function proxy(key, valueType, title)
             if key == "textSize" then value = textSize(value) end
             if key == "opacity" then value = bounded(value, defaults.opacity, 0, 1) end
             if ns.settings[key] == value then return end
+            if key == "syncTextSize" and value == false then requestCustomTextSize(); return end
             ns.settings[key] = value
             return true
         end)
@@ -215,7 +305,7 @@ function Config.RegisterSettings()
             "Hide each bar when every quest included by Quest count is completed.")
         local sync = Settings.CreateCheckbox(category,
             proxy("syncTextSize", Settings.VarType.Boolean, "Sync text size with tracker"),
-            "Match Questie's objective text for counts and its heading text for titles. Uses DaylightUI's sizes when active. Turn off to choose Text size.")
+            "Match Questie's zone-name text size for counts and its heading text for titles. Uses DaylightUI's sizes when active. Turn off to choose Text size.")
         local text = addSlider("textSize", "Text size", 8, 32, 1,
             "Choose the size of this addon's text. Turn off Sync text size with tracker to adjust it.",
             function(value) return string.format("%d pt", value) end)

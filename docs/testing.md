@@ -3,19 +3,34 @@
 ## Text-size controls in development
 
 On **2026-12-20**, the tracker font controls in installed Questie **12.21.0**
-and Forever's native Settings implementation were inspected. Questie's header,
-zone and objective-size setters call its existing tracker update path, which
+and Forever's native Settings implementation were inspected. Questie's header
+and zone-name size setters call its existing tracker update path, which
 the addon already observes. This change adds a synced-by-default text-size
 setting and an independent 8–32 point slider using the native inverse parent
 dependency. Existing per-character preferences are preserved without a schema
 migration; reset restores sync and a saved manual size of 12 points.
 
-Validation passed **326 Lua cases and 24 Python release-tool cases**. New cases
+Validation passed **348 Lua cases and 24 Python release-tool cases**. New cases
 cover native slider enable/disable updates, corrupt saves and reset, live
 role-based typography, manual-size retention, every placement, scale limits,
 large totals, wrapped rows in narrow trackers, calculating Overall text before
 its first snapshot, and combat/drag/resize layout deferral. Optional DaylightUI
 cases include its global font scaling and measured native layout contracts.
+
+The font-source follow-up makes progress numbers use the final resolved native
+zone-name size, rather than objective size, in Questie and DaylightUI. Dedicated
+regressions distinguish zone/objective changes, rendered overrides and fallbacks.
+Larger synced values receive the same measured count-row/wrapping treatment as
+manual values instead of disappearing beside long headings.
+
+Disabling sync now waits for a native recommendation dialog. **Use custom size**
+confirms; **Keep syncing**, Escape and dismissal preserve sync. **Questie settings**
+keeps sync on and resolves the exact native Tracker category by canvas identity.
+Tests cover confirmation lifecycle, dependency updates, duplicate/stale/reset
+callbacks, unavailable dialogs, active Daylight wording, combat, failed navigation
+and ambiguous or missing native categories. Popup callbacks and category APIs
+were checked against pinned Forever source; navigation was checked against
+installed Questie **12.21.0** source, not operated in-game.
 
 User screenshots then revealed that switching sync off forced Overall progress
 onto another row even at the same effective text size. The correction compares
@@ -41,10 +56,20 @@ the new source after copying. The installation receipt records the old/new
 hashes. This is an unreleased local build; the installed manifests remain at
 beta.15. SavedVariables and upstream addon files were not changed.
 
+The zone-font/warning follow-up updated the four changed runtime files locally,
+including `QuestieAdapter.lua`, with verified previous copies and an installation
+receipt in `.research/install-backups/text-zone-sync-20261220T100657Z/`. All four
+installed files were checked against the new source. No new release tag was
+created; client verification of the new dialog and direct navigation is pending.
+
 Client checks still needed:
 
-- Change Questie's objective, zone and header sizes while sync is enabled.
-- Disable sync, resize text, re-enable sync and confirm the saved manual choice.
+- Change Questie's zone-name size with objective size held constant; counts and
+  percentages should follow zone names. Then change only objective size; progress
+  number size should stay unchanged. Check the addon's header independently.
+- Disable sync and verify all three warning choices, Escape, and direct navigation
+  to Questie's Tracker options. Confirm custom size unlocks only after acceptance,
+  then resize text, re-enable sync and confirm the saved manual choice.
 - Check larger counts and Overall progress in narrow trackers and all placements.
 - Confirm native slider disabled styling, font rendering and deferred combat/
   tracker-interaction updates, including the optional DaylightUI companion.
@@ -209,7 +234,7 @@ beta.10; beta.13 has not been published.
 | --- | --- | --- |
 | DaylightUI Inside scale | Test Scale 0.6, 1 and 1.8 with category and overall bars. Companion text and bar thickness change; native headings and tracker width stay unchanged. Bars remain within native content edges and clear both the native heading and scaled count, without overlap or accumulated space. | Pending |
 | DaylightUI Above scale | Test both current-zone and overall summaries above DaylightUI at all three scales. Scale child views once; keep physical width bounded and row stacking correct. Hide each summary independently and verify container height/position. | Pending |
-| Native typography and narrow widths | Combine Scale with DaylightUI global font scaling, custom quest fonts and narrow tracker widths. Measured title/count height reserves enough space, wrapped summaries fit, and counts hide when the native title plus scaled count cannot fit. Restore scale 1 without geometry drift. | Pending |
+| Native typography and narrow widths | Combine Scale with DaylightUI global font scaling, custom quest fonts and narrow tracker widths. Synced counts follow zone-name size. When heading and counts cannot fit inline, reserve an additional row and all wrapped count lines above the bar, in both font-size modes. Restore scale 1 without geometry drift. | Pending |
 | Combat and native zone dragging | Change Scale while in combat and during a native zone drag, with full and in-place native paints. Values update while prior scale and reservation remain fixed. End combat/drag: apply pending scale and request at most one deferred Above repaint, with no native-frame writes or repeating queue. | Pending |
 | Conditional opacity control | With settings open, switch Inside/Above Questie, Inside/Above DaylightUI and Separate window. Background opacity appears only in Separate, with no blank row. Repeat slash/reset/reopen; retain the hidden saved value and avoid unchanged checkbox notifications, sounds or extra data refreshes. | Pending |
 | Independent separate background | Disable Questie's background, enable it, and exercise fader alpha 0/intermediate/1. In Separate window, opacity 0/0.25/1 gives a transparent/partly opaque/opaque black background independently of that native state. Switching modes restyles immediately and preserves saved opacity. | Pending |

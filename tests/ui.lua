@@ -1066,21 +1066,22 @@ return function(test, equal)
         end)
     end)
 
-    test("native section counts yield to long headings and collapsed sections suppress duplicate summaries", function()
+    test("native section counts use a reserved row beneath long headings even when collapsed", function()
         withUI(function(ns, control)
             local _, _, integration, makeSection = nativeSectionsFixture(ns, control)
             local current = makeSection(17, "A very long native zone heading", 100)
             integration.sections = {current}
             ns.UI:Render(progress())
             local view = ns.UI.sectionViews[current.line]
-            equal(view.count.shown, false)
+            equal(view.count.shown, true)
+            equal(-view.count.point[5] >= current.line.label:GetHeight(), true)
             equal(view.bar.shown, true)
             equal(ns.UI.frame.shown, false)
             view.bar.scripts.OnEnter()
             equal(table.concat(GameTooltip.lines, "\n"):find("Completed: 15", 1, true) ~= nil, true)
             current.collapsed = true
             ns.UI:Render(progress())
-            equal(integration.draws[1].extra, 0)
+            equal(integration.draws[1].extra > 0, true)
             equal(view.frame.shown, true)
             equal(view.bar.shown, false)
             equal(ns.UI.frame.shown, false)
@@ -1202,8 +1203,11 @@ return function(test, equal)
             control.style.width = 80
             ns.UI:Render(progress("available"), nil, overallProgress())
             equal(frame.overall.title:GetWidth(), frame.overall.layout.innerWidth)
-            equal(frame.overall.count.shown, false)
-            equal(frame.overall.percent.shown, false)
+            equal(frame.overall.count.shown, true)
+            equal(frame.overall.percent.shown, true)
+            equal(frame.overall.layout.stacked, true)
+            equal(-frame.overall.bar.point[3] >= -frame.overall.percent.point[3]
+                + frame.overall.count:GetHeight(), true)
         end)
     end)
 
@@ -1235,8 +1239,9 @@ return function(test, equal)
             control.style.width = 180
             current.line:SetWidth(136)
             ns.UI:Render(progress("available"), nil, overallProgress())
-            equal(overall.count.shown, false)
-            equal(overall.percent.shown, false)
+            equal(overall.count.shown, true)
+            equal(overall.percent.shown, true)
+            equal(overall.layout.stacked, true)
             equal(overall.title:GetWidth(), overall.layout.innerWidth)
             equal(overall.bar:GetWidth() * frame:GetScale(), native.bar:GetWidth() * native.frame:GetScale())
             ns.settings.attachToTracker = false
@@ -2200,8 +2205,8 @@ return function(test, equal)
             equal(integration.draws[1].extra > 0, true, "a collapsed category still reserves its visible count row")
             ns.settings.syncTextSize = true
             ns.UI:ApplySettings()
-            equal(view.count.shown, false, "synced text retains the native inline heading policy")
-            equal(integration.draws[1].extra, 0)
+            equal(view.count.shown, true, "synced values remain visible beneath a long heading")
+            equal(integration.draws[1].extra > 0, true)
         end)
     end)
 
@@ -2258,7 +2263,47 @@ return function(test, equal)
         end
     end)
 
-    test("synced objective text larger than zone text clears the embedded overall bar", function()
+    test("large synced zone-sized progress stays visible and matches the manual layout", function()
+        withUI(function(ns, control)
+            local tracker, top, integration, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "The Barrens")
+            current.line.label:SetFont("QuestieZone.ttf", 32, "OUTLINE")
+            current.line.label:SetHeight(34)
+            integration.sections = {current}
+            control.style.width = 284
+            tracker:SetWidth(284)
+            -- This is the adapter's resolved style contract: both roles use
+            -- the actual native zone-name size, independently of objectives.
+            control.style.zoneFontSize, control.style.fontSize = 32, 32
+            ns.settings.showOverall, ns.settings.textSize = true, 32
+            local overallData = overallProgress()
+            overallData.completed, overallData.total, overallData.percent = 12345, 23456, 52
+            for _, scale in ipairs({0.6, 1, 1.8}) do
+                ns.settings.scale, ns.settings.syncTextSize = scale, true
+                ns.UI:Render(progress(), nil, overallData)
+                local overall, view = ns.UI.frame.overall, ns.UI.sectionViews[current.line]
+                local reserved, extra = top.reserved, integration.draws[1].extra
+                local overallBarY, sectionBarY = overall.bar.point[3], view.bar.point[5]
+                equal(math.abs(overall.count.font[2] * scale - 32) < 0.000001, true)
+                equal(math.abs(view.count.font[2] * scale - 32) < 0.000001, true)
+                equal(overall.count.shown, true)
+                equal(overall.percent.shown, true)
+                equal(view.count.shown, true)
+                equal(overall.count.wordWrap, true)
+                equal(overall.count:GetHeight() >= overall.count:GetStringHeight(), true)
+                equal(-overallBarY >= -overall.percent.point[3] + overall.count:GetHeight(), true)
+                equal(-sectionBarY >= -view.count.point[5] + view.count:GetHeight(), true)
+                ns.settings.syncTextSize = false
+                ns.UI:ApplySettings()
+                equal(top.reserved, reserved, "equal-sized font sources keep the same measured reservation")
+                equal(integration.draws[1].extra, extra)
+                equal(overall.bar.point[3], overallBarY)
+                equal(view.bar.point[5], sectionBarY)
+            end
+        end)
+    end)
+
+    test("progress text larger than a supplied title size clears the embedded overall bar", function()
         withUI(function(ns, control)
             local _, top, integration, makeSection = nativeSectionsFixture(ns, control)
             local current = makeSection(17, "Barrens")

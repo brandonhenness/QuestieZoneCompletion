@@ -44,9 +44,11 @@ With **Sync text size with tracker** enabled, DaylightUI progress follows its na
 
 The addon defaults to **Display: Inside Questie**, **Progress bars: All tracked categories**, **Quest count: Available quests**, and **Show overall progress** enabled. Compact counts and bars appear beneath Questie's matching native headings, with no second **Zone Completion** header. They follow Questie's visibility and collapse controls. Hold **Ctrl** and drag to reposition the group.
 
-**Sync text size with tracker** is enabled by default and follows Questie's live font settings: counts and percentages use its objective text size, while this addon's headings use its header/zone sizes. When DaylightUI's tracker is active, sync follows DaylightUI instead. To make the text larger independently, open `/qzc config`, turn sync off, and adjust **Text size** from **8 to 32 points**. The slider is disabled while sync is on; turning sync back on preserves your saved manual size. These controls affect this addon's text, including tracked-category and overall progress.
+**Sync text size with tracker** is enabled by default. Counts, percentages and zone/Overall titles follow Questie's **Font Size for Zone Names**; this addon's header follows its header size. When DaylightUI's tracker is active, progress follows DaylightUI's zone-name size instead. Changes apply automatically.
 
-Manual-sized counts stay beside the heading when they fit and use their own row when needed. Wrapped numbers receive enough space above the progress bar, including at larger sizes and in narrow trackers. Attached font and layout changes wait until combat or tracker dragging/resizing ends.
+To choose an independent size, open `/qzc config` and turn sync off. A warning recommends changing the tracker setting instead: **Questie settings** opens Questie's Tracker options while keeping sync on, **Keep syncing** cancels, and **Use custom size** unlocks the **8–32 point Text size** slider. Your manual choice is preserved when sync is re-enabled.
+
+Counts stay beside the heading when they fit and use their own row when needed, for both synced and manual sizes. Wrapped numbers receive enough space above the progress bar, including at larger sizes and in narrow trackers. Attached font and layout changes wait until combat or tracker dragging/resizing ends.
 
 Resize with Questie's own handle, including its right-click reset. Progress layout waits until the move or resize settles, then fits every bar to the tracker's current content width. Questie keeps control of its manual size and position settings.
 
@@ -70,7 +72,7 @@ An available but hidden/minimized Questie tracker keeps its attached progress hi
 
 Use `/qzc config` to open settings. Above-tracker and independent placement retain the **question mark** settings button and **Zone Completion** title; click that title to minimize/expand the separate display. Click the progress bar to open Journey's **Quests by Zone** tab. Navigation and movement respect combat restrictions; the selected Journey category/zone is preserved.
 
-Hover for the color legend and counts. Narrow trackers omit the word “completed” to keep the count on one line. Attached progress follows the active tracker's background and fading. **Background opacity** appears only for **Separate window** and controls its charcoal background and muted border, even when Questie's background is disabled or faded out. Zero hides both card surfaces; switching placement preserves the saved opacity.
+Hover for the color legend and counts. Narrow displays omit the word “completed” first; larger numeric counts can wrap within their reserved row. Attached progress follows the active tracker's background and fading. **Background opacity** appears only for **Separate window** and controls its charcoal background and muted border, even when Questie's background is disabled or faded out. Zero hides both card surfaces; switching placement preserves the saved opacity.
 
 | Quest count | Denominator | Behavior |
 | --- | --- | --- |

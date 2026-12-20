@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- Add **Sync text size with tracker**, enabled by default, to follow Questie's live header, zone and objective text sizes, or DaylightUI's typography when its tracker is active.
+- Add **Sync text size with tracker**, enabled by default. Progress numbers follow the live **zone-name** size in Questie or DaylightUI; the addon's header retains Questie's header size.
 - Add a per-character **Text size** slider from 8 to 32 points, enabled when sync is off. Keep the saved manual size when toggling sync and apply it to this addon's text in every placement.
+- Recommend changing Questie's zone-name size before disabling sync, with **Questie settings**, **Keep syncing** and **Use custom size** choices in a native warning dialog.
 - Reserve space for larger counts so they clear progress bars and following quest rows; keep geometry changes deferred during combat or tracker interaction.
 - Keep Overall progress inline when its heading and counts fit, including when toggling text-size sync without changing the effective size.
+- Keep larger synced progress numbers visible using the same measured count rows and wrapping as manual text.
 
 ## 0.2.0-beta.15
 

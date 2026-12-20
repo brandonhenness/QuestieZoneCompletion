@@ -519,8 +519,6 @@ function Adapter:GetTrackerStyle()
             sectionLeftInset = 10, sectionRightInset = 34,
             headerFontSize = finite(profile.trackerFontSizeHeader) and profile.trackerFontSizeHeader > 0
                 and profile.trackerFontSizeHeader <= 64 and profile.trackerFontSizeHeader or 12,
-            fontSize = finite(profile.trackerFontSizeObjective) and profile.trackerFontSizeObjective > 0
-                and profile.trackerFontSizeObjective <= 64 and profile.trackerFontSizeObjective or 10,
             zoneFontSize = finite(profile.trackerFontSizeZone) and profile.trackerFontSizeZone > 0
                 and profile.trackerFontSizeZone <= 64 and profile.trackerFontSizeZone or 12,
             outline = type(profile.trackerFontOutline) == "string" and profile.trackerFontOutline or "",
@@ -602,6 +600,9 @@ function Adapter:GetTrackerStyle()
         end
         result.font = result.font or result.headerFont
         result.zoneFont = result.zoneFont or result.font
+        -- Progress values sit beside native zone names, so their synced size
+        -- follows that resolved font rather than Questie's objective text.
+        result.fontSize = result.zoneFontSize
         result.zoneOutline = result.zoneOutline or result.outline
         result.headerOutline = result.headerOutline or result.outline
         local layout = type(modules) == "table" and modules.TrackerLayout
@@ -739,6 +740,63 @@ function Adapter:GetTrackerIcon()
     local icon = type(Questie) == "table" and type(Questie.icons) == "table" and Questie.icons.complete
     if type(icon) == "string" and string.find(icon, "%S") then return icon end
     if finite(icon) and icon > 0 and icon % 1 == 0 then return icon end
+end
+
+function Adapter:OpenTrackerSettings()
+    if InCombatLockdown() then return false, "Open Questie tracker settings after combat." end
+    local ok, message = pcall(function()
+        if not Questie or not Questie.API or not Questie.API.isReady then
+            return "Questie is not ready yet."
+        end
+        local engine = import("QuestieOptionsEngine")
+        -- Questie's native canvases are named by mode and untranslated tab key.
+        -- Discover their registered category by frame identity, never a guessed
+        -- numeric ID or a localized 'Tracker' name shared with another addon.
+        local canvas = _G.QuestieOptionsTab_Blizz_tracker
+        local settings, panel = Settings, SettingsPanel
+        if type(engine.tabs) ~= "table" or type(engine.tabs.tracker) ~= "table" or not canvas
+            or type(canvas.tab) ~= "table" or canvas.tab.key ~= "tracker"
+            or type(settings) ~= "table" or type(settings.OpenToCategory) ~= "function"
+            or type(settings.GetCategory) ~= "function" or not panel
+            or type(panel.GetAllCategories) ~= "function" or type(panel.GetLayout) ~= "function" then
+            return "Questie's Tracker settings are unavailable. Open Options > AddOns > Questie > Tracker."
+        end
+        local roots = panel:GetAllCategories()
+        if type(roots) ~= "table" then return "Questie's Tracker settings are not registered yet." end
+        local queue, seen, selected = {}, {}, nil
+        for _, category in ipairs(roots) do queue[#queue + 1] = category end
+        local index = 1
+        while index <= #queue do
+            local category = queue[index]
+            index = index + 1
+            if type(category) == "table" and not seen[category] then
+                seen[category] = true
+                local layout = panel:GetLayout(category)
+                if layout and type(layout.GetFrame) == "function" and layout:GetFrame() == canvas then
+                    if selected then return "Questie's Tracker settings category is ambiguous. Reload the UI." end
+                    selected = category
+                end
+                if type(category.GetSubcategories) == "function" then
+                    local children = category:GetSubcategories()
+                    if type(children) ~= "table" then return "The AddOns settings category interface changed. Reload the UI." end
+                    for _, child in ipairs(children) do queue[#queue + 1] = child end
+                end
+            end
+        end
+        if not selected or type(selected.GetID) ~= "function" then
+            return "Questie's Tracker settings are not registered yet. Open Options > AddOns > Questie > Tracker."
+        end
+        local id = selected:GetID()
+        if not finite(id) or id <= 0 or id % 1 ~= 0 or settings.GetCategory(id) ~= selected then
+            return "Questie's Tracker settings category could not be verified. Reload the UI."
+        end
+        settings.OpenToCategory(id)
+    end)
+    if not ok then
+        self.lastError = tostring(message)
+        return false, "Questie's Tracker settings could not be opened. Open Options > AddOns > Questie > Tracker."
+    end
+    return message == nil, message
 end
 
 function Adapter:OpenJourney()

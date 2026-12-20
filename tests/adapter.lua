@@ -197,6 +197,42 @@ return function(test, equal)
         return fixture
     end
 
+    local function withTrackerSettings(callback)
+        local oldSettings, oldPanel, oldCanvas = Settings, SettingsPanel, QuestieOptionsTab_Blizz_tracker
+        local f = fresh()
+        local options = {opened = {}, layouts = {}, categories = {}, roots = {}}
+        local function category(id, children)
+            local result = {children = children or {}}
+            function result:GetID() return id end
+            function result:GetSubcategories() return self.children end
+            function result:GetName() error("Category names must not determine navigation") end
+            options.categories[id] = result
+            return result
+        end
+        options.category = category
+        options.canvas = {tab = {key = "tracker"}}
+        options.tracker = category(817)
+        options.other = category(818)
+        options.root = category(810, {options.other, options.tracker})
+        options.roots = {options.root}
+        options.layouts[options.tracker] = {GetFrame = function() return options.canvas end}
+        options.layouts[options.other] = {GetFrame = function() return {} end}
+        options.engine = {tabs = {tracker = {}}}
+        f.modules.QuestieOptionsEngine = options.engine
+        QuestieOptionsTab_Blizz_tracker = options.canvas
+        Settings = {
+            GetCategory = function(id) return options.categories[id] end,
+            OpenToCategory = function(id) options.opened[#options.opened + 1] = id end,
+        }
+        SettingsPanel = {
+            GetAllCategories = function() return options.roots end,
+            GetLayout = function(_, value) return options.layouts[value] end,
+        }
+        local ok, err = pcall(callback, f, options)
+        Settings, SettingsPanel, QuestieOptionsTab_Blizz_tracker = oldSettings, oldPanel, oldCanvas
+        if not ok then error(err, 0) end
+    end
+
     test("Questie 12.19 per-quest categories restore counts and percentages without the old zone tree", function()
         local f = fresh():modern()
         for id = 101, 108 do f:add(id) end
@@ -920,7 +956,7 @@ return function(test, equal)
         equal(style.headerFontSize, 16)
         equal(style.headerOutline, "THICKOUTLINE")
         equal(style.font, "Fonts/CustomBody.ttf")
-        equal(style.fontSize, 11)
+        equal(style.fontSize, 12)
         equal(style.outline, "OUTLINE")
         equal(style.headerColor[1], 0.9)
         equal(style.backdropColor[4], 0.6)
@@ -948,6 +984,7 @@ return function(test, equal)
         local style = f.ns.Adapter:GetTrackerStyle()
         equal(style.zoneFont, "Fonts/NativeZone.ttf")
         equal(style.zoneFontSize, 14)
+        equal(style.fontSize, 14)
         equal(style.zoneOutline, "THICKOUTLINE")
         equal(style.zoneColor[1], 192 / 255)
         equal(style.zoneColor[2], 192 / 255)
@@ -973,10 +1010,48 @@ return function(test, equal)
         local style = f.ns.Adapter:GetTrackerStyle()
         equal(style.zoneFont, "Fonts/ProfileZone.ttf")
         equal(style.zoneFontSize, 15)
+        equal(style.fontSize, 15)
         equal(style.zoneOutline, "OUTLINE")
         equal(style.sectionLeftInset, 12)
         equal(style.sectionRightInset, 32)
         equal(style.contentWidth, 276)
+    end)
+
+    test("progress body size follows zone names independently of objective text size", function()
+        local f = fresh()
+        f:tracker()
+        local profile = Questie.db.profile
+        profile.trackerFontSizeZone, profile.trackerFontSizeObjective = 17, 9
+        local style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.fontSize, 17)
+        equal(style.zoneFontSize, 17)
+        profile.trackerFontSizeObjective = 26
+        equal(f.ns.Adapter:GetTrackerStyle().fontSize, 17)
+        profile.trackerFontSizeZone = 22
+        style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.fontSize, 22)
+        equal(style.zoneFontSize, 22)
+        profile.trackerFontSizeZone = false
+        equal(f.ns.Adapter:GetTrackerStyle().fontSize, 12)
+    end)
+
+    test("resolved rendered zone font size also drives progress values after native updates", function()
+        local f = fresh()
+        f:tracker()
+        local rendered = 14
+        Questie.db.profile.trackerFontSizeZone, Questie.db.profile.trackerFontSizeObjective = 26, 8
+        f.modules.TrackerLinePool = {GetFirstLine = function()
+            return {mode = "zone", label = {GetFont = function() return "Zone.ttf", rendered, "OUTLINE" end}}
+        end}
+        local style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.zoneFontSize, 14)
+        equal(style.fontSize, 14)
+        rendered = 20
+        style = f.ns.Adapter:GetTrackerStyle()
+        equal(style.zoneFontSize, 20)
+        equal(style.fontSize, 20)
+        Questie.db.profile.trackerFontSizeObjective = 30
+        equal(f.ns.Adapter:GetTrackerStyle().fontSize, 20)
     end)
 
     test("stale early header widths cannot change live progress width after resize or reset", function()
@@ -1127,6 +1202,117 @@ return function(test, equal)
         Questie.API.RegisterForQuestUpdates = function() error("Changed callback contract") end
         equal(f:connect(), false)
         equal(type(f.ns.Adapter.lastError), "string")
+    end)
+
+    test("tracker settings opens the registered Tracker canvas by identity and exact category ID", function()
+        withTrackerSettings(function(f, options)
+            equal(f.ns.Adapter:OpenTrackerSettings(), true)
+            equal(f.ns.Adapter:OpenTrackerSettings(), true)
+            equal(#options.opened, 2)
+            equal(options.opened[1], 817)
+            equal(options.opened[2], 817)
+            equal(f.toggles, 0)
+            equal(f.modules.QuestieOptionsEngine, options.engine)
+            equal(#options.roots, 1)
+            equal(#options.root.children, 2)
+        end)
+    end)
+
+    test("tracker settings refuses missing or incompatible native options without opening another page", function()
+        for _, mutate in ipairs({
+            function(f) f.modules.QuestieOptionsEngine = nil end,
+            function(_, o) o.engine.tabs.tracker = nil end,
+            function() QuestieOptionsTab_Blizz_tracker = nil end,
+            function(_, o) o.canvas.tab.key = "general" end,
+            function() Settings = nil end,
+            function() Settings.OpenToCategory = nil end,
+            function() Settings.GetCategory = nil end,
+            function() SettingsPanel = nil end,
+            function() SettingsPanel.GetAllCategories = nil end,
+            function() SettingsPanel.GetLayout = nil end,
+            function(_, o) o.roots = nil end,
+            function(_, o) o.layouts[o.tracker] = nil end,
+            function(_, o) o.root.GetSubcategories = function() return nil end end,
+            function(_, o) o.tracker.GetID = nil end,
+            function(_, o) o.tracker.GetID = function() return 0 end end,
+            function(_, o) o.tracker.GetID = function() return 1.5 end end,
+            function(_, o) o.tracker.GetID = function() return math.huge end end,
+            function(_, o) o.tracker.GetID = function() return "817" end end,
+            function() Settings.GetCategory = function() return {} end end,
+        }) do
+            withTrackerSettings(function(f, options)
+                mutate(f, options)
+                local ok, reason = f.ns.Adapter:OpenTrackerSettings()
+                equal(ok, false)
+                equal(type(reason), "string")
+                equal(#options.opened, 0)
+                equal(f.toggles, 0)
+            end)
+        end
+    end)
+
+    test("tracker category traversal handles duplicate roots and cycles without mutating native lists", function()
+        withTrackerSettings(function(f, options)
+            options.root.children[3] = options.root
+            options.roots[2] = options.tracker
+            equal(f.ns.Adapter:OpenTrackerSettings(), true)
+            equal(#options.opened, 1)
+            equal(options.opened[1], 817)
+            equal(#options.roots, 2)
+            equal(#options.root.children, 3)
+        end)
+    end)
+
+    test("tracker settings refuses ambiguous or stale canvas registrations", function()
+        withTrackerSettings(function(f, options)
+            options.layouts[options.other] = {GetFrame = function() return options.canvas end}
+            equal(f.ns.Adapter:OpenTrackerSettings(), false)
+            equal(#options.opened, 0)
+        end)
+        withTrackerSettings(function(f, options)
+            QuestieOptionsTab_Blizz_tracker = {tab = {key = "tracker"}}
+            equal(f.ns.Adapter:OpenTrackerSettings(), false)
+            equal(#options.opened, 0)
+        end)
+    end)
+
+    test("tracker settings contains native lookup and opening failures", function()
+        for _, mutate in ipairs({
+            function() QuestieLoader.ImportModule = function() error("Module lookup failed") end end,
+            function() SettingsPanel.GetAllCategories = function() error("Category lookup failed") end end,
+            function() SettingsPanel.GetLayout = function() error("Layout lookup failed") end end,
+            function(_, o) o.tracker.GetID = function() error("Category ID unavailable") end end,
+            function() Settings.GetCategory = function() error("Registry unavailable") end end,
+            function() Settings.OpenToCategory = function() error("Native options opening failed") end end,
+        }) do
+            withTrackerSettings(function(f, options)
+                mutate(f, options)
+                local ok, reason = f.ns.Adapter:OpenTrackerSettings()
+                equal(ok, false)
+                equal(type(reason), "string")
+                equal(type(f.ns.Adapter.lastError), "string")
+                equal(f.toggles, 0)
+            end)
+        end
+    end)
+
+    test("tracker settings refuses combat and Questie initialization before native lookups", function()
+        withTrackerSettings(function(f, options)
+            f.combat = true
+            local ok, reason = f.ns.Adapter:OpenTrackerSettings()
+            equal(ok, false)
+            equal(reason, "Open Questie tracker settings after combat.")
+            equal(f.imports, 0)
+            equal(#options.opened, 0)
+            f.combat = false
+            Questie.API.isReady = false
+            equal(f.ns.Adapter:OpenTrackerSettings(), false)
+            equal(f.imports, 0)
+            equal(#options.opened, 0)
+            Questie = nil
+            equal(f.ns.Adapter:OpenTrackerSettings(), false)
+            equal(f.imports, 0)
+        end)
     end)
 
     test("Journey opens once and selects Quests by Zone without overwriting its zone selection", function()

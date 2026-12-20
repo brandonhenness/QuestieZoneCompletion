@@ -13,8 +13,10 @@ return function(test, equal)
     local function withNative(callback)
         local oldSettings, oldSlider, oldButton, oldCombat = Settings, MinimalSliderWithSteppersMixin,
             CreateSettingsButtonInitializer, InCombatLockdown
+        local oldDialogs, oldPopupShow, oldPopupHide = StaticPopupDialogs, StaticPopup_Show, StaticPopup_Hide
         local native = {registered = 0, categories = 0, proxies = {}, controls = {}, opened = {}, initializers = {},
-            notices = 0, sounds = 0, layout = {}, displayed = {}, repairs = 0, dependencyUpdates = 0}
+            notices = 0, sounds = 0, layout = {}, displayed = {}, repairs = 0, dependencyUpdates = 0,
+            popupShows = 0, popupHides = 0}
         local function initializer(data)
             data.predicates, data.modifyPredicates = {}, {}
             function data:AddShownPredicate(predicate) self.predicates[#self.predicates + 1] = predicate end
@@ -123,9 +125,50 @@ return function(test, equal)
         end
         MinimalSliderWithSteppersMixin = {Label = {Right = 2}}
         InCombatLockdown = function() return false end
+        StaticPopupDialogs = {}
+        StaticPopup_Show = function(which, _, _, data)
+            native.popupShows = native.popupShows + 1
+            if native.popupError then error("Popup is unavailable") end
+            if native.noPopupSlot then
+                local info = StaticPopupDialogs[which]
+                if info.OnCancel then info.OnCancel(nil, data) end
+                return nil
+            end
+            native.popup = {which = which, data = data, shown = true}
+            if native.popupErrorAfterShow then error("Popup hook failed after showing") end
+            return native.popup
+        end
+        StaticPopup_Hide = function(which, data)
+            local frame = native.popup
+            if not frame or frame.which ~= which or data and frame.data ~= data then return end
+            native.popupHides = native.popupHides + 1
+            frame.shown = false
+            native.popup = nil
+            local info = StaticPopupDialogs[which]
+            if info.OnHide then info.OnHide(frame, frame.data) end
+        end
+        function native:ChoosePopup(button)
+            local frame = assert(self.popup, "No popup is shown")
+            local info = StaticPopupDialogs[frame.which]
+            -- The pinned native compatibility protocol invokes the callback
+            -- before hiding for all three numbered buttons.
+            if button == 1 then info.OnAccept(frame, frame.data)
+            elseif button == 2 then info.OnCancel(frame, frame.data, "clicked")
+            elseif button == 3 then info.OnAlt(frame, frame.data, "clicked")
+            else error("Unknown popup button") end
+            StaticPopup_Hide(frame.which, frame.data)
+        end
+        function native:EscapePopup()
+            local frame = assert(self.popup, "No popup is shown")
+            local info = StaticPopupDialogs[frame.which]
+            equal(info.hideOnEscape, true)
+            info.OnCancel(frame, frame.data, "clicked")
+            StaticPopup_Hide(frame.which, frame.data)
+        end
         local ok, err = pcall(callback, native)
         Settings, MinimalSliderWithSteppersMixin, CreateSettingsButtonInitializer, InCombatLockdown =
             oldSettings, oldSlider, oldButton, oldCombat
+        StaticPopupDialogs, StaticPopup_Show, StaticPopup_Hide = oldDialogs, oldPopupShow, oldPopupHide
         if not ok then error(err) end
     end
 
@@ -505,6 +548,9 @@ return function(test, equal)
             equal(slider.enabled, false)
             equal(size.get(), 24)
             sync:SetValue(false)
+            equal(slider.enabled, false, "pending confirmation keeps the manual slider disabled")
+            equal(sync.get(), true)
+            native:ChoosePopup(1)
             equal(slider.enabled, true)
             equal(native:IsDisplayed(slider), true)
             equal(size.get(), 24)
@@ -516,24 +562,314 @@ return function(test, equal)
             equal(size.get(), 23)
             equal(ns.Config.GetTextSize(10), 10)
             sync:SetValue(false)
+            equal(slider.enabled, false)
+            native:ChoosePopup(1)
             equal(slider.enabled, true)
             equal(size.get(), 23)
-            equal(native.dependencyUpdates, 3)
-            equal(native.notices, 0)
-            equal(native.sounds, 3)
+            equal(native.dependencyUpdates, 5)
+            equal(native.notices, 2, "one deferred notification per confirmed disable")
+            equal(native.sounds, 5)
             equal(ns.applications, 4)
             equal(ns.refreshes, 4)
             ns.settings.syncTextSize = true
             ns.Config.RefreshControls()
             equal(slider.enabled, false)
             equal(size.get(), 23)
-            equal(native.dependencyUpdates, 4)
-            equal(native.notices, 1)
-            equal(native.sounds, 4)
+            equal(native.dependencyUpdates, 6)
+            equal(native.notices, 3)
+            equal(native.sounds, 6)
             for _ = 1, 4 do ns.Config.RefreshControls() end
-            equal(native.dependencyUpdates, 4)
+            equal(native.dependencyUpdates, 6)
+            equal(native.notices, 3)
+            equal(native.sounds, 6)
+        end)
+    end)
+
+    test("disabling text sync waits for the recommended native warning and commits once", function()
+        withNative(function(native)
+            local ns = fresh({schemaVersion = 7, textSize = 23, attachToTracker = false, x = 41, progressMode = "total"})
+            ns.Config.Open()
+            local sync, slider = native.proxies.QuestieZoneCompletion_syncTextSize, native.controls[8]
+            sync:SetValue(false)
+            local frame = assert(native.popup)
+            local info = StaticPopupDialogs[frame.which]
+            equal(info.text:find("For the best match", 1, true) ~= nil, true)
+            equal(info.text:find("Zone name text size in Questie > Tracker settings", 1, true) ~= nil, true)
+            equal(info.button1, "Use custom size")
+            equal(info.button2, "Keep syncing")
+            equal(info.button3, "Questie settings")
+            equal(info.timeout, 0)
+            equal(info.whileDead, true)
+            equal(sync.get(), true)
+            equal(slider.enabled, false)
+            equal(ns.applications, 0)
+            equal(ns.refreshes, 0)
+            sync:SetValue(false)
+            sync.set(false)
+            equal(native.popupShows, 1, "one outstanding warning for repeated requests")
+            native.reenter = true
+            native:ChoosePopup(1)
+            equal(sync.get(), false)
+            equal(slider.enabled, true)
+            equal(ns.settings.textSize, 23)
+            equal(ns.settings.attachToTracker, false)
+            equal(ns.settings.x, 41)
+            equal(ns.settings.progressMode, "total")
+            equal(ns.applications, 1)
+            equal(ns.refreshes, 1)
+            equal(native.notices, 1, "deferred commit notifies native controls once")
+            info.OnAccept(frame, frame.data)
+            info.OnAlt(frame, frame.data)
+            equal(ns.applications, 1)
+            equal(ns.refreshes, 1)
             equal(native.notices, 1)
-            equal(native.sounds, 4)
+            sync:SetValue(true)
+            equal(sync.get(), true)
+            equal(slider.enabled, false)
+            equal(native.popupShows, 1, "enabling sync is direct")
+        end)
+    end)
+
+    test("text-size warning qualifies active DaylightUI and resets copy for other tracker choices", function()
+        withNative(function(native)
+            local ns = fresh()
+            local active, failed = true, false
+            ns.DaylightIntegration = {IsSelected = function(self)
+                equal(self, ns.DaylightIntegration)
+                if failed then error("Tracker selector changed") end
+                return active
+            end}
+            ns.Config.Open()
+            local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+            sync:SetValue(false)
+            local info = StaticPopupDialogs[native.popup.which]
+            equal(info.text:find("DaylightUI currently supplies the synced zone text size", 1, true) ~= nil, true)
+            equal(info.text:find("Change DaylightUI's text settings instead", 1, true) ~= nil, true)
+            equal(info.button3, "Questie settings")
+            native:ChoosePopup(2)
+            active = false
+            sync:SetValue(false)
+            equal(info.text:find("DaylightUI", 1, true), nil, "the previous request's qualifier must not leak")
+            native:ChoosePopup(2)
+            active, failed = true, true
+            sync:SetValue(false)
+            equal(info.text:find("DaylightUI", 1, true), nil, "selector failures use the Questie recommendation")
+            native:ChoosePopup(2)
+            failed = false
+            local popupShow = StaticPopup_Show
+            StaticPopup_Show = nil
+            sync:SetValue(false)
+            equal(sync.get(), true)
+            equal(ns.messages[#ns.messages]:find("Change DaylightUI's text settings instead", 1, true) ~= nil, true)
+            active = false
+            sync:SetValue(false)
+            equal(ns.messages[#ns.messages]:find("DaylightUI", 1, true), nil)
+            StaticPopup_Show = popupShow
+        end)
+    end)
+
+    test("cancel Escape and popup hiding keep text sync enabled and ignore stale acceptance", function()
+        for _, dismissal in ipairs({"button", "escape", "hide"}) do
+            withNative(function(native)
+                local ns = fresh({textSize = 25})
+                ns.Config.Open()
+                local sync, slider = native.proxies.QuestieZoneCompletion_syncTextSize, native.controls[8]
+                sync:SetValue(false)
+                local frame = assert(native.popup)
+                local info = StaticPopupDialogs[frame.which]
+                if dismissal == "button" then native:ChoosePopup(2)
+                elseif dismissal == "escape" then native:EscapePopup()
+                else
+                    -- Native CancelAndHideDialog can run OnHide before OnCancel.
+                    StaticPopup_Hide(frame.which, frame.data)
+                    info.OnCancel(frame, frame.data, "override")
+                end
+                equal(native.popup, nil)
+                equal(sync.get(), true)
+                equal(slider.enabled, false)
+                equal(ns.settings.textSize, 25)
+                equal(ns.applications, 0)
+                equal(ns.refreshes, 0)
+                equal(native.notices, 0)
+                info.OnAccept(frame, frame.data)
+                equal(sync.get(), true)
+                sync:SetValue(false)
+                equal(native.popupShows, 2, "dismissal releases the pending request")
+                info.OnCancel(frame, frame.data, "stale")
+                native:ChoosePopup(1)
+                equal(sync.get(), false, "an old cancellation cannot cancel the new request")
+                equal(ns.applications, 1)
+                equal(ns.refreshes, 1)
+            end)
+        end
+    end)
+
+    test("warning offers exact Questie tracker settings without disabling sync", function()
+        withNative(function(native)
+            local ns = fresh({textSize = 22})
+            local calls = 0
+            ns.Adapter.OpenTrackerSettings = function(self)
+                equal(self, ns.Adapter)
+                equal(ns.settings.syncTextSize, true)
+                calls = calls + 1
+                return true
+            end
+            ns.Config.Open()
+            local sync, slider = native.proxies.QuestieZoneCompletion_syncTextSize, native.controls[8]
+            sync:SetValue(false)
+            local frame = native.popup
+            native:ChoosePopup(3)
+            equal(calls, 1)
+            equal(sync.get(), true)
+            equal(slider.enabled, false)
+            equal(ns.settings.textSize, 22)
+            equal(ns.applications, 0)
+            equal(ns.refreshes, 0)
+            equal(#ns.messages, 0)
+            StaticPopupDialogs[frame.which].OnAlt(frame, frame.data)
+            equal(calls, 1)
+        end)
+    end)
+
+    test("Questie settings choice handles missing failed and combat-blocked navigation safely", function()
+        for _, failure in ipairs({"missing", "failed", "throw", "combat"}) do
+            withNative(function(native)
+                local ns = fresh({textSize = 27})
+                local calls = 0
+                if failure ~= "missing" then
+                    ns.Adapter.OpenTrackerSettings = function()
+                        calls = calls + 1
+                        if failure == "throw" then error("Changed Questie interface") end
+                        if InCombatLockdown() then return false, "Open Questie tracker settings after combat." end
+                        return false, "Questie's tracker settings are not ready."
+                    end
+                end
+                ns.Config.Open()
+                local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+                sync:SetValue(false)
+                if failure == "combat" then InCombatLockdown = function() return true end end
+                native:ChoosePopup(3)
+                equal(calls, failure == "missing" and 0 or 1)
+                equal(sync.get(), true)
+                equal(native.controls[8].enabled, false)
+                equal(ns.settings.textSize, 27)
+                equal(ns.applications, 0)
+                equal(ns.refreshes, 0)
+                equal(#ns.messages, 1)
+                if failure == "combat" then
+                    equal(ns.messages[1], "Open Questie tracker settings after combat.")
+                else
+                    equal(ns.messages[1]:find("Questie", 1, true) ~= nil, true)
+                end
+                equal(native.popup, nil)
+            end)
+        end
+    end)
+
+    test("unavailable native warning never silently disables text sync", function()
+        for _, failure in ipairs({"registry", "show", "hide", "no-slot", "throw", "shown-throw", "conflict"}) do
+            withNative(function(native)
+                local ns = fresh({textSize = 26})
+                ns.Config.Open()
+                local dialogs, show, hide = StaticPopupDialogs, StaticPopup_Show, StaticPopup_Hide
+                if failure == "registry" then StaticPopupDialogs = nil
+                elseif failure == "show" then StaticPopup_Show = nil
+                elseif failure == "hide" then StaticPopup_Hide = nil
+                elseif failure == "no-slot" then native.noPopupSlot = true
+                elseif failure == "throw" then native.popupError = true
+                elseif failure == "shown-throw" then native.popupErrorAfterShow = true
+                else dialogs.QUESTIE_ZONE_COMPLETION_DISABLE_TEXT_SYNC = {} end
+                local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+                sync:SetValue(false)
+                equal(sync.get(), true)
+                equal(native.controls[8].enabled, false)
+                equal(ns.settings.textSize, 26)
+                equal(ns.applications, 0)
+                equal(ns.refreshes, 0)
+                equal(native.popup, nil)
+                equal(#ns.messages, 1)
+                equal(ns.messages[1]:find("syncing remains enabled", 1, true) ~= nil, true)
+                StaticPopupDialogs, StaticPopup_Show, StaticPopup_Hide = dialogs, show, hide
+                dialogs.QUESTIE_ZONE_COMPLETION_DISABLE_TEXT_SYNC = nil
+                native.noPopupSlot, native.popupError, native.popupErrorAfterShow = false, false, false
+                sync:SetValue(false)
+                native:ChoosePopup(1)
+                equal(sync.get(), false, "a failed show cannot leave a stuck pending confirmation")
+            end)
+        end
+    end)
+
+    test("reset invalidates a pending text-size warning before its stale callbacks run", function()
+        withNative(function(native)
+            local ns = fresh({schemaVersion = 7, textSize = 28, x = 33})
+            ns.Config.Open()
+            local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+            sync:SetValue(false)
+            local frame = assert(native.popup)
+            local info = StaticPopupDialogs[frame.which]
+            ns.Config.Reset()
+            equal(native.popup, nil)
+            equal(native.popupHides, 1)
+            equal(sync.get(), true)
+            equal(ns.settings.textSize, 12)
+            equal(native.controls[8].enabled, false)
+            equal(ns.applications, 1)
+            equal(ns.refreshes, 1)
+            info.OnAccept(frame, frame.data)
+            info.OnAlt(frame, frame.data)
+            equal(sync.get(), true)
+            equal(ns.applications, 1)
+            equal(ns.refreshes, 1)
+            sync:SetValue(false)
+            info.OnAccept(frame, frame.data)
+            equal(sync.get(), true)
+            native:ChoosePopup(1)
+            equal(sync.get(), false)
+            equal(ns.settings.textSize, 12)
+        end)
+    end)
+
+    test("startup saved manual choices enabling sync and refreshes never prompt", function()
+        withNative(function(native)
+            local ns = fresh({syncTextSize = false, textSize = 21})
+            ns.Config.Open()
+            equal(native.popupShows, 0)
+            equal(native.controls[8].enabled, true)
+            local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+            native.reenter = true
+            sync:SetValue(true)
+            sync.set(true)
+            ns.Config.RefreshControls()
+            ns.Config.Reset()
+            ns.Config.RefreshControls()
+            equal(native.popupShows, 0)
+            equal(sync.get(), true)
+            sync:SetValue(false)
+            equal(native.popupShows, 1)
+            ns.Config.RefreshControls()
+            equal(native.popupShows, 1)
+            equal(native.controls[8].enabled, false)
+        end)
+    end)
+
+    test("replacing the settings table invalidates a deferred text-sync choice", function()
+        withNative(function(native)
+            local ns = fresh({textSize = 30})
+            ns.Config.Open()
+            local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+            sync:SetValue(false)
+            local frame = assert(native.popup)
+            ns.settings = ns.Config.Initialize({textSize = 16})
+            native:ChoosePopup(1)
+            equal(sync.get(), true)
+            equal(ns.settings.textSize, 16)
+            equal(ns.applications, 0)
+            equal(ns.refreshes, 0)
+            StaticPopupDialogs[frame.which].OnAccept(frame, frame.data)
+            sync:SetValue(false)
+            native:ChoosePopup(1)
+            equal(sync.get(), false)
+            equal(ns.settings.textSize, 16)
         end)
     end)
 
