@@ -1,4 +1,4 @@
-local _, addonNamespace = ...
+local OWNER, addonNamespace = ...
 local ns = _G.QuestieZoneCompletion or addonNamespace
 if type(ns) ~= "table" then return end
 
@@ -7,7 +7,6 @@ if type(ns) ~= "table" then return end
 local Integration = {sections = {}, views = setmetatable({}, {__mode = "k"}), reservations = {}}
 ns.DaylightIntegration = Integration
 
-local OWNER = "QuestieZoneCompletion_DaylightUI"
 local DASH = "\226\128\148"
 local ORDER = {"completed", "inProgress", "available", "missingRequirements"}
 local COLORS = {

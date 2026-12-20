@@ -17,7 +17,8 @@ from tools import package, publish
 def source(root: Path):
     (root / package.TOC).write_text("\n".join([
         "## Interface: 16001", "## Title: Questie Zone Completion", "## Version: 0.1.0",
-        "## OptionalDeps: Questie, QuestieDB", "## SavedVariablesPerCharacter: QuestieZoneCompletionDB",
+        "## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests",
+        "## SavedVariablesPerCharacter: QuestieZoneCompletionDB",
         "Config.lua", "Core.lua", "",
     ]), encoding="utf-8")
     (root / "Config.lua").write_text("local config = {}\n", encoding="utf-8")
@@ -31,10 +32,12 @@ def companion_source(root: Path):
     companion.mkdir()
     (companion / f"{package.COMPANION}.toc").write_text("\n".join([
         "## Interface: 16001", "## Title: Questie Zone Completion (DaylightUI Plugin)", "## Version: 0.1.0",
-        "## Dependencies: QuestieZoneCompletion, DaylightUI, DaylightUI_Quests", "## LoadOnDemand: 1",
-        "## Category: DaylightUI Plugins", f"## Group: {package.COMPANION}", "DaylightIntegration.lua", "",
+        "## Dependencies: QuestieZoneCompletion, DaylightUI", "## LoadOnDemand: 1",
+        "## Category: DaylightUI Plugins", f"## Group: {package.COMPANION}",
+        "DaylightIntegration.lua", "DaylightSettings.lua", "",
     ]), encoding="utf-8")
     (companion / "DaylightIntegration.lua").write_text("local bridge = {}\n", encoding="utf-8")
+    (companion / "DaylightSettings.lua").write_text("local settings = {}\n", encoding="utf-8")
     (companion / "LICENSE").write_bytes((root / "LICENSE").read_bytes())
     return companion
 
@@ -116,7 +119,8 @@ class PackageTests(unittest.TestCase):
         archive = self.root / "companion.zip"
         package.build(self.root, archive, "v0.1.0-beta.2")
         contents = package.validate_zip(archive, self.root, "v0.1.0-beta.2")
-        self.assertEqual(len(contents), 7)
+        self.assertEqual(len(contents), 8)
+        self.assertEqual(contents[f"{package.COMPANION}/DaylightSettings.lua"], b"local settings = {}\n")
         self.assertEqual({name.split("/")[0] for name in contents}, {package.ADDON, package.COMPANION})
         for name in [f"{package.ADDON}/{package.TOC}", package.COMPANION_TOC]:
             self.assertIn(b"## Version: 0.1.0-beta.2\n", contents[name])
@@ -131,15 +135,21 @@ class PackageTests(unittest.TestCase):
         changes = [
             ("16001", "11508"), ("## Version: 0.1.0", "## Version: 0.1.1"),
             (" (DaylightUI Plugin)", ""), ("## Dependencies:", "## OptionalDeps:"),
-            ("QuestieZoneCompletion, DaylightUI, DaylightUI_Quests", "QuestieZoneCompletion, DaylightUI"),
-            ("QuestieZoneCompletion, DaylightUI, DaylightUI_Quests", "DaylightUI, DaylightUI_Quests"),
-            ("DaylightUI_Quests", "DaylightUI_Quests, UnrelatedDependency"),
+            ("QuestieZoneCompletion, DaylightUI", "QuestieZoneCompletion"),
+            ("QuestieZoneCompletion, DaylightUI", "DaylightUI"),
+            ("QuestieZoneCompletion, DaylightUI", "QuestieZoneCompletion, DaylightUI, DaylightUI_Quests"),
+            ("## LoadOnDemand:", "## RequiredDeps: UnrelatedDependency\n## LoadOnDemand:"),
             ("## LoadOnDemand: 1", "## LoadOnDemand: 0"),
+            ("DaylightSettings.lua", ""),
+            ("DaylightIntegration.lua", ""),
+            ("DaylightIntegration.lua\nDaylightSettings.lua", "DaylightSettings.lua\nDaylightIntegration.lua"),
             ("DaylightIntegration.lua", "Core.lua\nDaylightIntegration.lua"),
             ("DaylightIntegration.lua", "../DaylightIntegration.lua"),
             ("DaylightIntegration.lua", "./DaylightIntegration.lua"),
             ("## Category: DaylightUI Plugins", "## Category: Unrelated"),
+            ("## Category: DaylightUI Plugins", ""),
             (f"## Group: {package.COMPANION}", "## Group: DaylightUI"),
+            (f"## Group: {package.COMPANION}", ""),
         ]
         for before, after in changes:
             with self.subTest(change=(before, after)):
@@ -150,7 +160,7 @@ class PackageTests(unittest.TestCase):
 
     def test_companion_directory_requires_all_runtime_files_and_our_license(self):
         companion = companion_source(self.root)
-        for name in [f"{package.COMPANION}.toc", "DaylightIntegration.lua", "LICENSE"]:
+        for name in [f"{package.COMPANION}.toc", "DaylightIntegration.lua", "DaylightSettings.lua", "LICENSE"]:
             with self.subTest(missing=name):
                 path = companion / name
                 original = path.read_bytes()
@@ -166,6 +176,15 @@ class PackageTests(unittest.TestCase):
         (self.root / package.COMPANION).write_text("not an addon folder", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "companion directory"):
             package.validate_source(self.root)
+
+    def test_main_addon_cannot_require_daylightui_or_its_quests_module(self):
+        toc = self.root / package.TOC
+        original = toc.read_text(encoding="utf-8")
+        for name in ["DaylightUI", "DaylightUI_Quests"]:
+            with self.subTest(name=name):
+                toc.write_text(original + f"## Dependencies: {name}\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "must remain optional"):
+                    package.validate_source(self.root)
 
     def test_main_addon_cannot_create_a_dependency_cycle_or_load_the_optional_bridge_directly(self):
         companion_source(self.root)
@@ -198,18 +217,19 @@ class PackageTests(unittest.TestCase):
         original = self.root / "original.zip"
         package.build(self.root, original)
         contents = package.validate_zip(original, self.root)
-        bridge = f"{package.COMPANION}/DaylightIntegration.lua"
-        for missing in [True, False]:
-            with self.subTest(missing=missing):
-                archive = self.root / "changed.zip"
-                altered = dict(contents)
-                if missing:
-                    altered.pop(bridge)
-                else:
-                    altered[bridge] = b"error('modified bridge')\n"
-                package.write_zip(archive, altered)
-                with self.assertRaisesRegex(ValueError, "Missing archive entries" if missing else "differs"):
-                    package.validate_zip(archive, self.root)
+        for name in ["DaylightIntegration.lua", "DaylightSettings.lua"]:
+            entry = f"{package.COMPANION}/{name}"
+            for missing in [True, False]:
+                with self.subTest(entry=entry, missing=missing):
+                    archive = self.root / "changed.zip"
+                    altered = dict(contents)
+                    if missing:
+                        altered.pop(entry)
+                    else:
+                        altered[entry] = b"error('modified plugin')\n"
+                    package.write_zip(archive, altered)
+                    with self.assertRaisesRegex(ValueError, "Missing archive entries" if missing else "differs"):
+                        package.validate_zip(archive, self.root)
 
     def test_bigwigs_sibling_companion_normalization_matches_local_build(self):
         companion = companion_source(self.root)
@@ -219,6 +239,7 @@ class PackageTests(unittest.TestCase):
             package.validate_zip(original, self.root, "v0.1.0-beta.3")
         package.build(self.root, normalized, "v0.1.0-beta.3", source_zip=original)
         (companion / "DaylightIntegration.lua").write_bytes(b"local bridge = {}\r\n")
+        (companion / "DaylightSettings.lua").write_bytes(b"local settings = {}\r\n")
         package.build(self.root, local, "v0.1.0-beta.3")
         self.assertEqual(normalized.read_bytes(), local.read_bytes())
         package.validate_zip(normalized, self.root, "v0.1.0-beta.3")

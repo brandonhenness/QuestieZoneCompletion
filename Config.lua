@@ -91,6 +91,7 @@ function Config.RefreshControls()
             setting:NotifyUpdate()
         end
     end
+    if Config.RefreshDaylight then pcall(Config.RefreshDaylight) end
     refreshing = false
 end
 
@@ -103,13 +104,18 @@ local TEXT_SYNC_POPUP = "QUESTIE_ZONE_COMPLETION_DISABLE_TEXT_SYNC"
 local pendingTextSync
 local textSyncRecommendation = "For the best match, change Zone name text size in Questie > Tracker settings instead."
 
-local function trackerTextRecommendation()
+local function daylightSelected()
     local integration = ns.DaylightIntegration
     if integration and type(integration.IsSelected) == "function" then
         local ok, selected = pcall(integration.IsSelected, integration)
-        if ok and selected == true then
-            return textSyncRecommendation .. "\n\nDaylightUI currently supplies the synced zone text size. Change DaylightUI's text settings instead."
-        end
+        return ok and selected == true
+    end
+    return false
+end
+
+local function trackerTextRecommendation()
+    if daylightSelected() then
+        return textSyncRecommendation .. "\n\nDaylightUI currently supplies the synced zone text size. Change DaylightUI's text settings instead."
     end
     return textSyncRecommendation
 end
@@ -139,8 +145,7 @@ local textSyncDialog = {
     OnAccept = function(_, data)
         if not consumeTextSyncWarning(data) then return end
         ns.settings.syncTextSize = false
-        -- This is a deferred change, after the initiating native setter returned.
-        -- Notify once so the checkbox and its dependent slider update together.
+        -- The original setter has returned. Both menus need the confirmed value.
         apply()
         ns:RequestRefresh()
     end,
@@ -200,56 +205,144 @@ function Config.ToggleCollapsed()
     apply()
 end
 
-local function bindSetting(key, valueType, title, default, getter, change)
-    local setting = Settings.RegisterProxySetting(category, "QuestieZoneCompletion_" .. key,
-        valueType, title, default, getter, function(value)
-            if not change(value) then return end
-            -- Blizzard updates the control that invoked this setter itself.
-            -- NotifyUpdate would replay its checkbox sound a second time.
-            nativeValues[key] = getter()
-            apply()
-            ns:RequestRefresh()
-        end)
-    nativeSettings[key], nativeGetters[key], nativeValues[key] = setting, getter, getter()
-    return setting
+-- Both settings hosts bind to these same per-character values. Neither needs
+-- the other menu to have registered, nor a copy of the settings in a profile.
+local function display()
+    if not ns.settings.attachToTracker then return "standalone" end
+    return ns.settings.trackerPlacement == "above" and "above" or "embedded"
 end
 
-local function proxy(key, valueType, title)
-    return bindSetting(key, valueType, title, defaults[key], function() return ns.settings[key] end, function(value)
-            if type(value) ~= type(defaults[key]) then return end
-            if key == "progressMode" and value ~= "total" and value ~= "available" then return end
-            if key == "trackerPlacement" and value ~= "embedded" and value ~= "above" then return end
-            if key == "sectionScope" and value ~= "current" and value ~= "all" then return end
-            if key == "scale" then value = bounded(value, defaults.scale, 0.6, 1.8) end
-            if key == "textSize" then value = textSize(value) end
-            if key == "opacity" then value = bounded(value, defaults.opacity, 0, 1) end
-            if ns.settings[key] == value then return end
-            if key == "syncTextSize" and value == false then requestCustomTextSize(); return end
+local function displayChoices()
+    local tracker = daylightSelected() and "DaylightUI" or "Questie"
+    return {
+        {"embedded", "Inside " .. tracker, "Put progress inside the active quest tracker."},
+        {"above", "Above " .. tracker, "Keep progress above the active quest tracker."},
+        {"standalone", "Separate window", "Use this character's independently positioned display."},
+    }
+end
+
+local function option(key, label, desc, spec)
+    spec = spec or {}
+    spec.key, spec.label, spec.desc = key, label, desc
+    spec.default = key == "display" and defaults.trackerPlacement or defaults[key]
+    spec.get = key == "display" and display or function() return ns.settings[key] end
+    function spec.set(value, source)
+        if type(value) ~= type(spec.default) then return false end
+        if spec.choices then
+            local valid = false
+            for _, choice in ipairs(spec.choices()) do
+                if value == choice[1] then valid = true; break end
+            end
+            if not valid then return false end
+        elseif key == "textSize" then
+            value = textSize(value)
+        elseif spec.min then
+            value = bounded(value, spec.default, spec.min, spec.max)
+        end
+        if spec.get() == value then return false end
+        if key == "syncTextSize" and value == false then
+            requestCustomTextSize()
+            return false
+        elseif key == "display" then
+            -- Commit the compound choice before any repaint or settings callback.
+            ns.settings.attachToTracker = value ~= "standalone"
+            if value ~= "standalone" then ns.settings.trackerPlacement = value end
+        else
             ns.settings[key] = value
-            return true
-        end)
-end
-
-local function displaySetting()
-    local function getter()
-        if not ns.settings.attachToTracker then return "standalone" end
-        return ns.settings.trackerPlacement == "above" and "above" or "embedded"
-    end
-    return bindSetting("display", Settings.VarType.String, "Display", "embedded", getter, function(value)
-        if value ~= "embedded" and value ~= "above" and value ~= "standalone" then return end
-        if getter() == value then return end
-        -- Commit the compound choice before any repaint or settings callback.
-        ns.settings.attachToTracker = value ~= "standalone"
-        if value ~= "standalone" then ns.settings.trackerPlacement = value end
+        end
+        -- Blizzard already notifies its own control. Repeating that notification
+        -- would play its checkbox sound twice.
+        if source == "blizzard" then nativeValues[key] = spec.get() end
+        apply()
+        ns:RequestRefresh()
         return true
-    end)
+    end
+    return spec
 end
 
-local function addSlider(key, title, minimum, maximum, step, tooltip, formatter)
-    local setting = proxy(key, Settings.VarType.Number, title)
-    local options = Settings.CreateSliderOptions(minimum, maximum, step)
-    options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, formatter)
-    return Settings.CreateSlider(category, setting, options, tooltip)
+Config.groups = {
+    {label = "Display", items = {
+        option("visible", "Show progress", "Show quest progress in the chosen display."),
+        option("showOverall", "Show overall progress",
+            "Count each eligible quest once across all Questie categories for this character. Excludes repeatable, unobtainable and unconfirmed alternative quests."),
+        option("display", "Display",
+            "Use DaylightUI's tracker when active, otherwise Questie's. Use /dui unlock for DaylightUI or Ctrl-drag for Questie and the separate window.",
+            {choices = displayChoices}),
+    }},
+    {label = "Quest progress", items = {
+        option("progressMode", "Quest count",
+            "Count completed, in-progress and available quests. Choose All eligible quests to include quests with unmet requirements.",
+            {choices = function() return {
+                {"available", "Available quests", "Completed, in-progress and available quests. Excludes unmet requirements."},
+                {"total", "All eligible quests", "Also include quests with unmet requirements."},
+            } end}),
+        option("sectionScope", "Progress bars",
+            "Choose which headings get bars inside the active tracker. Each bar counts the full group, including quests outside your log.",
+            {choices = function() return {
+                {"current", "Current zone", "Show progress beneath the current zone's heading when present."},
+                {"all", "All tracked categories", "Show progress for tracked zones, dungeons and profession categories with known Questie groups."},
+            } end}),
+        option("hideComplete", "Hide completed bars",
+            "Hide each bar when every quest included by Quest count is completed."),
+    }},
+    {label = "Appearance", items = {
+        option("syncTextSize", "Sync text size with tracker",
+            "Match the active tracker's zone-name size for counts and percentages. Turn off to choose a custom text size."),
+        option("textSize", "Text size", "Choose the text size in points when sync is off.",
+            {min = 8, max = 32, step = 1, format = function(value) return string.format("%d pt", value) end,
+             parent = "syncTextSize", enabled = function() return ns.settings.syncTextSize == false end}),
+        option("scale", "Scale", "Adjust progress display size in the separate window or active quest tracker.",
+            {min = 0.6, max = 1.8, step = 0.05, unit = "x", format = function(value) return string.format("%.2fx", value) end}),
+        option("opacity", "Background opacity",
+            "Adjust the Separate window background opacity. Attached displays follow the active tracker's background.",
+            {min = 0, max = 1, step = 0.05, unit = "%", shown = function() return not ns.settings.attachToTracker end,
+             format = function(value) return string.format("%d%%", math.floor(value * 100 + 0.5)) end}),
+    }},
+    {label = "Actions", items = {
+        {label = "Display defaults", text = "Reset", action = Config.Reset, confirm = true,
+            desc = "Restore this character's display, progress mode and position defaults."},
+        {label = "Quest data", text = "Refresh", action = function() ns:RequestRefresh() end,
+            desc = "Refresh this zone's quest progress from Questie."},
+    }},
+}
+
+local function nativeControl(spec)
+    local key = spec.key
+    local kind = spec.choices and Settings.VarType.String or spec.min and Settings.VarType.Number or Settings.VarType.Boolean
+    local setting = Settings.RegisterProxySetting(category, "QuestieZoneCompletion_" .. key,
+        kind, spec.label, spec.default, spec.get, function(value) spec.set(value, "blizzard") end)
+    nativeSettings[key], nativeGetters[key], nativeValues[key] = setting, spec.get, spec.get()
+    if spec.choices then
+        return Settings.CreateDropdown(category, setting, function()
+            local options = Settings.CreateControlTextContainer()
+            for _, choice in ipairs(spec.choices()) do options:Add(unpack(choice)) end
+            return options:GetData()
+        end, spec.desc)
+    elseif spec.min then
+        local options = Settings.CreateSliderOptions(spec.min, spec.max, spec.step)
+        options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, spec.format)
+        return Settings.CreateSlider(category, setting, options, spec.desc)
+    end
+    return Settings.CreateCheckbox(category, setting, spec.desc)
+end
+
+local function addNativeControl(layout, controls, spec)
+    if spec.action then
+        if type(CreateSettingsButtonInitializer) == "function" then
+            layout:AddInitializer(CreateSettingsButtonInitializer(spec.label, spec.text, spec.action, spec.desc, true))
+        end
+        return
+    end
+    local control = nativeControl(spec)
+    controls[spec.key] = control
+    if spec.parent then control:SetParentInitializer(controls[spec.parent], spec.enabled) end
+    if spec.shown and control then
+        if type(control.AddShownPredicate) == "function" then
+            control:AddShownPredicate(spec.shown)
+        elseif type(control.AddModifyPredicate) == "function" then
+            control:AddModifyPredicate(spec.shown)
+        end
+    end
 end
 
 function Config.RegisterSettings()
@@ -273,64 +366,9 @@ function Config.RegisterSettings()
         -- owns the category, generated controls, layout and Settings search results.
         local layout
         category, layout = Settings.RegisterVerticalLayoutCategory("Questie Zone Completion")
-        Settings.CreateCheckbox(category, proxy("visible", Settings.VarType.Boolean, "Show progress"),
-            "Show quest progress in the chosen display.")
-        Settings.CreateCheckbox(category, proxy("showOverall", Settings.VarType.Boolean, "Show overall progress"),
-            "Show unique eligible known quests across all Questie categories for this character using Quest count. Excludes repeatable, unobtainable and unconfirmed alternative quests; this is not achievement or complete world coverage.")
-        Settings.CreateDropdown(category, displaySetting(), function()
-            local options = Settings.CreateControlTextContainer()
-            local tracker = ns.DaylightIntegration and ns.DaylightIntegration:IsSelected() and "DaylightUI" or "Questie"
-            options:Add("embedded", "Inside " .. tracker, "Put progress inside the active quest tracker.")
-            options:Add("above", "Above " .. tracker, "Keep progress above the active quest tracker.")
-            options:Add("standalone", "Separate window", "Use this character's independently positioned display.")
-            return options:GetData()
-        end, "Use DaylightUI's tracker when it is active, otherwise Questie's. Move DaylightUI with /dui unlock; hold Ctrl and drag to move Questie or the separate display.")
-        local mode = proxy("progressMode", Settings.VarType.String, "Quest count")
-        local function modeOptions()
-            local options = Settings.CreateControlTextContainer()
-            options:Add("available", "Available quests", "Completed, in-progress and available quests; excludes unmet requirements.")
-            options:Add("total", "All eligible quests", "Also include quests with unmet requirements.")
-            return options:GetData()
-        end
-        Settings.CreateDropdown(category, mode, modeOptions,
-            "Use this quest population for the progress bars. Repeatable and unobtainable quests are excluded in both modes.")
-        local sections = proxy("sectionScope", Settings.VarType.String, "Progress bars")
-        Settings.CreateDropdown(category, sections, function()
-            local options = Settings.CreateControlTextContainer()
-            options:Add("current", "Current zone", "Show progress beneath the current zone's heading when present.")
-            options:Add("all", "All tracked categories", "Show progress for tracked zones, dungeons and profession categories with known Questie groups.")
-            return options:GetData()
-        end, "Applies inside the active quest tracker. Counts cover each full known group, including quests outside your quest log.")
-        Settings.CreateCheckbox(category, proxy("hideComplete", Settings.VarType.Boolean, "Hide completed bars"),
-            "Hide each bar when every quest included by Quest count is completed.")
-        local sync = Settings.CreateCheckbox(category,
-            proxy("syncTextSize", Settings.VarType.Boolean, "Sync text size with tracker"),
-            "Match Questie's zone-name text size for counts and its heading text for titles. Uses DaylightUI's sizes when active. Turn off to choose Text size.")
-        local text = addSlider("textSize", "Text size", 8, 32, 1,
-            "Choose the size of this addon's text. Turn off Sync text size with tracker to adjust it.",
-            function(value) return string.format("%d pt", value) end)
-        -- The parent callback re-evaluates the inverse dependency immediately
-        -- when the native checkbox changes, without replaying its update sound.
-        text:SetParentInitializer(sync, function() return ns.settings.syncTextSize == false end)
-        addSlider("scale", "Scale", 0.6, 1.8, 0.05,
-            "Adjust progress display size in the separate window or active quest tracker.",
-            function(value) return string.format("%.2fx", value) end)
-        local opacity = addSlider("opacity", "Background opacity", 0, 1, 0.05,
-            "Adjust the Separate window background opacity. Attached displays follow the active tracker's background.",
-            function(value) return string.format("%d%%", math.floor(value * 100 + 0.5)) end)
-        local function separateWindow() return not ns.settings.attachToTracker end
-        if opacity and type(opacity.AddShownPredicate) == "function" then
-            -- Forever's Settings list removes hidden initializers and repairs its
-            -- layout on native value changes or our changed-value NotifyUpdate.
-            opacity:AddShownPredicate(separateWindow)
-        elseif opacity and type(opacity.AddModifyPredicate) == "function" then
-            opacity:AddModifyPredicate(separateWindow)
-        end
-        if type(CreateSettingsButtonInitializer) == "function" then
-            layout:AddInitializer(CreateSettingsButtonInitializer("Display defaults", "Reset", Config.Reset,
-                "Restore this character's display, progress mode and position defaults.", true))
-            layout:AddInitializer(CreateSettingsButtonInitializer("Quest data", "Refresh", function() ns:RequestRefresh() end,
-                "Refresh this zone's quest progress from Questie.", true))
+        local controls = {}
+        for _, group in ipairs(Config.groups) do
+            for _, spec in ipairs(group.items) do addNativeControl(layout, controls, spec) end
         end
         Settings.RegisterAddOnCategory(category)
     end)

@@ -8,7 +8,7 @@ A compact companion addon for **World of Warcraft: Forever**, using Questie's ex
 
 This beta restores percentages and colored bars after Questie 12.19's Journey rewrite, including opening Journey from a progress bar. It retains older Questie support, optional DaylightUI integration, the compact Separate window and saved preferences. The user confirmed the gray-bar issue is fixed in-game; wider client and DaylightUI checks remain open. See the [testing notes](docs/testing.md).
 
-**In development:** Tracker text-size sync and the independent Text size slider described below are available from source; the published beta.15 package does not include them yet.
+The **DaylightUI settings page**, tracker text-size sync and independent text-size slider are available in the development build. They are not included in the published beta.15 package.
 
 ## Features
 
@@ -32,7 +32,9 @@ Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow
 
 ### Optional DaylightUI companion
 
-The ZIP includes a second addon folder, **`QuestieZoneCompletion_DaylightUI`**, titled **Questie Zone Completion (DaylightUI Plugin)**. Install both Questie Zone Completion folders together if you use [DaylightUI](https://github.com/dayightt/DaylightUI). The companion loads automatically when DaylightUI and its Quests module have loaded. The main addon still works with Questie alone; it does not require DaylightUI.
+If you use [DaylightUI](https://github.com/dayightt/DaylightUI), install both addon folders and enable **Questie Zone Completion (DaylightUI Plugin)** in the AddOns list. DaylightUI is optional.
+
+In the development build, open **DaylightUI → General → Plugins → Questie Zone Completion → Open**. This page and `/qzc config` share the same per-character settings. The page works with DaylightUI core alone, even when you use Questie's tracker. Enable DaylightUI's **Quests** module to use its tracker.
 
 When DaylightUI's own tracker is selected, **Display** reads **Inside DaylightUI** or **Above DaylightUI**. Inside adds bars only to existing, reliably mapped zone/category headings, plus optional Overall progress beneath the existing Quests header. Hiding zone names does not create replacement headings, and an empty tracker with its Quests header omitted has no overall bar. Above shows the current-zone and optional overall summaries above DaylightUI; Separate window keeps its existing behavior. Selecting Questie's tracker in DaylightUI returns attached progress to Questie; accept DaylightUI's reload prompt when requested so Questie can initialize its tracker.
 

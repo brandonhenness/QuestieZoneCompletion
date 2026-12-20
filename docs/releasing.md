@@ -150,12 +150,14 @@ condition to preserve exact version matching and safe reruns.
 normalizes line endings and ZIP metadata, and writes its SHA-256 checksum. Only
 the TOC, its Lua files and this project's license are included beneath
 `QuestieZoneCompletion/`. The archive also includes the optional
-`QuestieZoneCompletion_DaylightUI/` companion with its own TOC, Lua file and
-this project's license. BigWigs moves that folder beside the main addon before
-archive validation. Both TOCs must have matching versions and are stamped from
-the validated tag; companion metadata, dependencies and files are checked too.
-Questie and QuestieDB remain required external dependencies; DaylightUI and its
-Quests module are required only by the companion and are never bundled.
+`QuestieZoneCompletion_DaylightUI/` companion with its own TOC, tracker and
+settings Lua files and this project's license. BigWigs moves that folder beside
+the main addon before archive validation. Both TOCs must have matching versions
+and are stamped from the validated tag. The validator checks the plugin title,
+category, group, dependencies and file order. Questie and QuestieDB remain
+required external dependencies. The optional companion requires DaylightUI core
+for settings. Only its tracker integration needs DaylightUI's Quests module.
+Neither dependency is bundled.
 The **same ZIP bytes** are stored in GitHub and uploaded to CurseForge.
 Rebuilding with a different compression library can produce different ZIP bytes
 despite identical members and normalized metadata; use the published checksum

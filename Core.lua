@@ -1,5 +1,5 @@
 local addonName, ns = ...
--- Shared with the optional tracker companion; quest data stays in this addon.
+-- Shared with the optional DaylightUI companion; quest data stays in this addon.
 _G.QuestieZoneCompletion = ns
 local frame = CreateFrame("Frame")
 local pending, layoutPending, initialized, startupRetries = false, false, false, 0
@@ -122,15 +122,22 @@ local function observeTracker()
     end
 end
 
-local optionalLoading = false
+local daylightRequested, daylightDeferred = false, false
 local function loadDaylightSupport()
     local addons = C_AddOns
-    if optionalLoading or ns.DaylightIntegration or not addons or type(addons.IsAddOnLoaded) ~= "function"
-        or type(addons.LoadAddOn) ~= "function" or not addons.IsAddOnLoaded("DaylightUI")
-        or not addons.IsAddOnLoaded("DaylightUI_Quests") then return end
-    optionalLoading = true
+    if daylightRequested or ns.DaylightIntegration or not addons or type(addons.IsAddOnLoaded) ~= "function"
+        or type(addons.LoadAddOn) ~= "function" then return end
+    -- The settings page needs only DaylightUI core. Tracker hooks can connect
+    -- later if the optional Quests module loads. Ignore a core still loading.
+    local checked, present, ready = pcall(addons.IsAddOnLoaded, "DaylightUI")
+    if not checked or not present or ready == false then return end
+    daylightDeferred = InCombatLockdown and InCombatLockdown()
+    if daylightDeferred then return end
+
+    -- LoadAddOn may dispatch ADDON_LOADED synchronously. A disabled or missing
+    -- companion also needs no further attempts until the next UI reload.
+    daylightRequested = true
     local ok, loaded, reason = pcall(addons.LoadAddOn, "QuestieZoneCompletion_DaylightUI")
-    optionalLoading = false
     if (not ok or not loaded) and reason ~= "DISABLED" then
         warnOnce("DaylightUI support could not load. Reinstall both Questie Zone Completion folders, then reload.")
     end
@@ -208,6 +215,10 @@ frame:SetScript("OnEvent", function(_, event, name)
         elseif event == "PLAYER_ENTERING_WORLD" then
             connect()
         elseif event == "PLAYER_REGEN_ENABLED" then
+            if daylightDeferred then
+                daylightDeferred = false
+                loadDaylightSupport()
+            end
             -- Embedded geometry and scale changes wait until Questie's combat
             -- restrictions have ended; this does not need a quest-data scan.
             ns:RequestLayoutRefresh()

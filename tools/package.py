@@ -65,6 +65,8 @@ def validate_source(root: Path) -> list[str]:
     ordering = dependencies(metadata, ("Dependencies", "RequiredDeps", "OptionalDeps"))
     if not {"Questie", "QuestieDB"}.issubset(ordering):
         raise ValueError("Manifest must declare Questie and QuestieDB load ordering")
+    if dependencies(metadata, ("Dependencies", "RequiredDeps")) & {"DaylightUI", "DaylightUI_Quests"}:
+        raise ValueError("DaylightUI and its Quests module must remain optional for the main addon")
     if COMPANION in ordering or any(PurePosixPath(name).parts[0] == COMPANION for name in files):
         raise ValueError("The main addon must not load or depend on its optional companion")
     if not metadata.get("SavedVariablesPerCharacter"):
@@ -87,16 +89,17 @@ def validate_source(root: Path) -> list[str]:
             raise ValueError("Companion version must match the main addon")
         release_type(companion_metadata.get("Version", ""))
         required = dependencies(companion_metadata, ("Dependencies", "RequiredDeps"))
-        if required != {ADDON, "DaylightUI", "DaylightUI_Quests"}:
-            raise ValueError("Companion requires the main addon and both DaylightUI dependencies")
+        if required != {ADDON, "DaylightUI"}:
+            raise ValueError("Companion must require only the main addon and DaylightUI core")
         if companion_metadata.get("LoadOnDemand") != "1":
             raise ValueError("Companion must load on demand")
-        if companion_files != ["DaylightIntegration.lua"]:
-            raise ValueError("Companion must load only DaylightIntegration.lua")
-        if (companion_metadata.get("Category", "DaylightUI Plugins") != "DaylightUI Plugins"
-                or companion_metadata.get("Group", COMPANION) != COMPANION):
+        if companion_files != ["DaylightIntegration.lua", "DaylightSettings.lua"]:
+            raise ValueError("Companion must load DaylightIntegration.lua followed by DaylightSettings.lua")
+        if (companion_metadata.get("Category") != "DaylightUI Plugins"
+                or companion_metadata.get("Group") != COMPANION):
             raise ValueError("Companion category or group is invalid")
-        allowed.extend([COMPANION_TOC, f"{COMPANION}/LICENSE", f"{COMPANION}/DaylightIntegration.lua"])
+        allowed.extend([COMPANION_TOC, f"{COMPANION}/LICENSE"])
+        allowed.extend(f"{COMPANION}/{name}" for name in companion_files)
     allowed.sort()
     for name in allowed:
         path = root / name

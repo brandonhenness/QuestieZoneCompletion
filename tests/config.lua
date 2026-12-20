@@ -1170,6 +1170,198 @@ return function(test, equal)
         end)
     end)
 
+    local companion = "QuestieZoneCompletion_DaylightUI"
+    local function daylightHost(ns)
+        local host = {API = {major = 1, minor = 17}, plugins = 0, modules = 0, rows = {}, shown = true, redraws = 0}
+        function host:RegisterPlugin(name, spec)
+            self.plugins, self.owner, self.plugin = self.plugins + 1, name, spec
+        end
+        function host:RegisterModule(name, spec)
+            self.modules, self.moduleName, self.module = self.modules + 1, name, spec
+            self.page = spec.options.pages[1]
+            for _, group in ipairs(self.page.groups) do
+                for _, row in ipairs(group.items) do self.rows[row.label] = row end
+            end
+        end
+        host.OptionsPanel = {
+            IsShown = function() return host.shown end,
+            Refresh = function() host.redraws = host.redraws + 1 end,
+        }
+        local timers = {}
+        local env = setmetatable({QuestieZoneCompletion = ns, DaylightUI = host,
+            C_Timer = {After = function(_, fn) timers[#timers + 1] = fn end}}, {__index = _G})
+        env._G = env
+        function host:flush()
+            local pending = timers
+            timers = {}
+            for _, fn in ipairs(pending) do fn() end
+        end
+        function host:load()
+            local chunk = assert(loadfile(companion .. "/DaylightSettings.lua"))
+            setfenv(chunk, env)(companion, {})
+            return self.rows
+        end
+        return host
+    end
+
+    test("DaylightUI core registers one settings page independently of Quests and Blizzard registration", function()
+        local ns = fresh({schemaVersion = 7, progressMode = "total", scale = 1.25})
+        local host = daylightHost(ns)
+        host.API.Media = function() error("missing optional icon") end
+        local rows = host:load()
+        host:load()
+        equal(host.plugins, 1)
+        equal(host.modules, 1)
+        equal(host.owner, companion)
+        equal(host.plugin.addon, companion)
+        equal(host.plugin.title, "Questie Zone Completion")
+        equal(host.moduleName, companion)
+        equal(host.module.plugin, host.owner)
+        equal(host.module.defaults, nil)
+        equal(host.page.id, "progress")
+        equal(rows["Quest count"].get(), "total")
+        equal(rows["Quest count"].default(), "available")
+        equal(rows.Scale.get(), 1.25)
+        equal(rows.Scale.set(1.5), true)
+        equal(ns.settings.scale, 1.5)
+        equal(ns.refreshes, 1)
+        equal(#ns.messages, 0)
+    end)
+
+    test("DaylightUI controls mirror every native label, choice, range, default and action", function()
+        withNative(function(native)
+            local ns = fresh()
+            ns.Config.RegisterSettings()
+            local rows = daylightHost(ns):load()
+            for _, control in ipairs(native.controls) do
+                local setting = control.setting
+                local row = assert(rows[setting.title], setting.title)
+                equal(row.key, nil, "no DaylightUI profile key")
+                equal(row.default(), setting.default)
+                equal(row.get(), setting.get())
+                if control.kind == "Slider" then
+                    equal(row.type, "slider")
+                    equal(row.min, control.options.minimum)
+                    equal(row.max, control.options.maximum)
+                    equal(row.step, control.options.step)
+                elseif control.kind == "Dropdown" then
+                    equal(row.type, "dropdown")
+                    local values, order = row.choices()
+                    for i, choice in ipairs(control.options()) do
+                        equal(order[i], choice.value)
+                        equal(values[choice.value], choice.title)
+                    end
+                else
+                    equal(row.type, "toggle")
+                end
+            end
+            equal(rows.Scale.unit, "x")
+            equal(rows["Background opacity"].unit, "%")
+            for _, button in ipairs(native.initializers) do
+                equal(rows[button.name].func, button.click)
+                equal(rows[button.name].text, button.text)
+            end
+            equal(rows["Display defaults"].confirm, true)
+            ns.DaylightIntegration = {IsSelected = function() return true end}
+            local choices = rows.Display.choices()
+            equal(choices.embedded, "Inside DaylightUI")
+            equal(choices.above, "Above DaylightUI")
+        end)
+    end)
+
+    test("DaylightUI and native edits, slash commands and reset update one character and both open menus", function()
+        withNative(function(native)
+            local ns = fresh({schemaVersion = 7, x = 39})
+            local character, host = ns.settings, daylightHost(ns)
+            local rows = host:load()
+            ns.Config.Open()
+            native.reenter = true
+            equal(rows["Background opacity"].hidden(), true)
+            rows.Display.set("standalone")
+            equal(native.proxies.QuestieZoneCompletion_display.get(), "standalone")
+            equal(native:IsDisplayed(native.controls[10]), true)
+            equal(rows["Background opacity"].hidden(), false)
+            rows["Show progress"].set(false)
+            equal(native.notices, 2)
+            equal(native.sounds, 1)
+            equal(rows.Display.set("other"), false)
+            equal(rows["Show progress"].set(false), false)
+            equal(rows["Quest count"].set("other"), false)
+            equal(ns.refreshes, 2)
+            host:flush()
+            equal(host.redraws, 1)
+            native.proxies.QuestieZoneCompletion_progressMode:SetValue("total")
+            equal(rows["Quest count"].get(), "total")
+            equal(native.notices, 2)
+            ns.Config.HandleCommand("attach on")
+            equal(rows["Background opacity"].hidden(), true)
+            host:flush()
+            equal(host.redraws, 2)
+            rows["Display defaults"].func()
+            equal(rows["Show progress"].get(), true)
+            equal(rows["Quest count"].get(), "available")
+            equal(ns.settings, character)
+            equal(character.x, -300)
+            rows["Quest data"].func()
+            equal(ns.refreshes, 6)
+            host.shown = false
+            host:flush()
+            equal(host.redraws, 2)
+        end)
+    end)
+
+    test("DaylightUI sync warning keeps both sliders disabled until custom size is confirmed", function()
+        withNative(function(native)
+            local ns = fresh({textSize = 19})
+            ns.Config.Open()
+            local host = daylightHost(ns)
+            local rows = host:load()
+            local sync, size = rows["Sync text size with tracker"], rows["Text size"]
+            for _, button in ipairs({2, 3, 1}) do
+                equal(sync.set(false), false)
+                equal(sync.get(), true)
+                equal(size.disabled(), true)
+                equal(native.controls[8].enabled, false)
+                native:ChoosePopup(button)
+                host:flush()
+                equal(sync.get(), button ~= 1)
+                equal(size.disabled(), button ~= 1)
+                equal(native.controls[8].enabled, button == 1)
+            end
+            equal(host.redraws, 1)
+            equal(native.notices, 1)
+            equal(ns.Config.GetTextSize(11), 19)
+            size.set(24)
+            equal(native.controls[8].setting.get(), 24)
+            native.controls[7].setting:SetValue(true)
+            equal(size.disabled(), true)
+            equal(size.get(), 24)
+            equal(ns.Config.GetTextSize(11), 11)
+        end)
+    end)
+
+    test("unsupported DaylightUI APIs and registration or redraw errors leave native settings usable", function()
+        withNative(function()
+            for _, failure in ipairs({"version", "missing", "plugin", "module", "redraw"}) do
+                local ns = fresh()
+                local host = daylightHost(ns)
+                local function broken() error("incompatible host") end
+                if failure == "version" then host.API.major = 2
+                elseif failure == "missing" then host.RegisterModule = nil
+                elseif failure == "plugin" then host.RegisterPlugin = broken
+                elseif failure == "module" then host.RegisterModule = broken
+                else host.OptionsPanel.Refresh = broken end
+                host:load()
+                equal(host.modules, failure == "redraw" and 1 or 0)
+                equal(ns.Config.Open(), true)
+                ns.Config.HandleCommand("hide")
+                host:flush()
+                equal(ns.settings.visible, false)
+                equal(ns.refreshes, 1)
+            end
+        end)
+    end)
+
     test("config command opens the native category and refuses opening it during combat", function()
         withNative(function(native)
             local ns = fresh()

@@ -2,7 +2,7 @@ return function(test, equal)
     local function withCore(callback, options)
         options = options or {}
         local names = {"CreateFrame", "C_Timer", "QuestieZoneCompletionDB", "SlashCmdList",
-            "SLASH_QUESTIEZONECOMPLETION1", "print", "QuestieZoneCompletion", "C_AddOns"}
+            "SLASH_QUESTIEZONECOMPLETION1", "print", "QuestieZoneCompletion", "C_AddOns", "InCombatLockdown"}
         local old = {}
         for _, name in ipairs(names) do old[name] = _G[name] end
         local state = {
@@ -267,46 +267,109 @@ return function(test, equal)
         end)
     end)
 
-    test("optional DaylightUI companion loads only after both external modules and tolerates nested load events", function()
+    test("late DaylightUI core loads settings once and a later Quests module reconnects the tracker", function()
         withCore(function(ns, state)
-            local available, loads, connections = {}, 0, 0
+            local ready, loads, connections, requested, shared = false, 0, 0
             _G.C_AddOns = {
-                IsAddOnLoaded = function(name) return available[name] == true end,
+                IsAddOnLoaded = function(name) return name == "DaylightUI", ready end,
                 LoadAddOn = function(name)
-                    equal(name, "QuestieZoneCompletion_DaylightUI")
-                    loads = loads + 1
-                    equal(QuestieZoneCompletion, ns)
+                    loads, requested, shared = loads + 1, name, QuestieZoneCompletion
                     ns.DaylightIntegration = {Connect = function() connections = connections + 1 end}
                     state:Event("ADDON_LOADED", name)
                     return true
                 end,
             }
             state:Event("ADDON_LOADED", "QuestieZoneCompletion")
-            equal(loads, 0)
-            available.DaylightUI = true
+            equal(loads, 0, "DaylightUI is still loading")
+            ready = true
             state:Event("ADDON_LOADED", "DaylightUI")
-            equal(loads, 0)
-            available.DaylightUI_Quests = true
-            state:Event("ADDON_LOADED", "DaylightUI_Quests")
             equal(loads, 1)
+            equal(requested, "QuestieZoneCompletion_DaylightUI")
+            equal(shared, ns)
             equal(connections > 0, true)
+            local before = connections
+            state:Event("ADDON_LOADED", "DaylightUI_Quests")
+            equal(connections > before, true)
             state:Event("PLAYER_ENTERING_WORLD")
             equal(loads, 1)
+            equal(#state.messages, 0)
         end)
     end)
 
-    test("disabled optional companions stay disabled and missing installs warn once", function()
-        withCore(function(_, state)
-            local reason = "DISABLED"
-            _G.C_AddOns = {IsAddOnLoaded = function() return true end,
-                LoadAddOn = function() return nil, reason end}
+    test("DaylightUI settings wait out combat while Blizzard settings and progress remain available", function()
+        withCore(function(ns, state)
+            local combat, loads, connections = true, 0, 0
+            _G.InCombatLockdown = function() return combat end
+            _G.C_AddOns = {
+                IsAddOnLoaded = function(name) return name == "DaylightUI" end,
+                LoadAddOn = function(name)
+                    loads = loads + 1
+                    ns.DaylightIntegration = {Connect = function() connections = connections + 1 end}
+                    state:Event("ADDON_LOADED", name)
+                    return true
+                end,
+            }
             state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+            state:Event("PLAYER_ENTERING_WORLD")
+            state:Advance(0.35)
+            equal(state.nativeRegistrations, 1)
+            equal(state.rendered, 1)
+            equal(loads, 0)
+            combat = false
+            state:Event("PLAYER_REGEN_ENABLED")
+            equal(loads, 1)
+            equal(connections > 0, true)
+            state:Event("PLAYER_REGEN_ENABLED")
+            state:Event("PLAYER_ENTERING_WORLD")
+            equal(loads, 1)
             equal(#state.messages, 0)
-            reason = "MISSING"
-            state:Event("ADDON_LOADED", "DaylightUI_Quests")
-            state:Event("ADDON_LOADED", "DaylightUI_Quests")
-            equal(#state.messages, 1)
         end)
+    end)
+
+    test("disabled DaylightUI companions stay silent and broken installs warn once without blocking startup", function()
+        for _, reason in ipairs({"DISABLED", "MISSING", "ERROR"}) do
+            withCore(function(_, state)
+                local loads = 0
+                _G.C_AddOns = {
+                    IsAddOnLoaded = function(name) return name == "DaylightUI" end,
+                    LoadAddOn = function()
+                        loads = loads + 1
+                        if reason == "ERROR" then error("companion load failed") end
+                        return nil, reason
+                    end,
+                }
+                state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+                state:Event("ADDON_LOADED", "DaylightUI_Quests")
+                state:Event("PLAYER_ENTERING_WORLD")
+                state:Advance(0.35)
+                equal(loads, 1)
+                equal(#state.messages, reason == "DISABLED" and 0 or 1)
+                equal(state.nativeRegistrations, 1)
+                equal(state.rendered, 1)
+            end)
+        end
+    end)
+
+    test("a missing DaylightUI core or failed lookup leaves the companion unloaded", function()
+        for _, unavailable in ipairs({"ABSENT", "ERROR"}) do
+            withCore(function(_, state)
+                local loads = 0
+                _G.C_AddOns = {
+                    IsAddOnLoaded = function()
+                        if unavailable == "ERROR" then error("host unavailable") end
+                        return false, false
+                    end,
+                    LoadAddOn = function() loads = loads + 1 end,
+                }
+                state:Event("ADDON_LOADED", "QuestieZoneCompletion")
+                state:Event("PLAYER_ENTERING_WORLD")
+                state:Advance(0.35)
+                equal(loads, 0)
+                equal(#state.messages, 0)
+                equal(state.nativeRegistrations, 1)
+                equal(state.rendered, 1)
+            end)
+        end
     end)
 
     test("overall work is opt-in and completed results repaint without rescanning", function()

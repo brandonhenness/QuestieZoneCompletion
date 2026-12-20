@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open the full settings page from **DaylightUI → General → Plugins → Questie Zone Completion → Open**. It shares per-character preferences with WoW's AddOns menu and works without DaylightUI's Quests module.
 - Add **Sync text size with tracker**, enabled by default. Progress numbers follow the live **zone-name** size in Questie or DaylightUI; the addon's header retains Questie's header size.
 - Add a per-character **Text size** slider from 8 to 32 points, enabled when sync is off. Keep the saved manual size when toggling sync and apply it to this addon's text in every placement.
 - Recommend changing Questie's zone-name size before disabling sync, with **Questie settings**, **Keep syncing** and **Use custom size** choices in a native warning dialog.

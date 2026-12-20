@@ -1,5 +1,44 @@
 # Validation and manual test matrix
 
+## DaylightUI settings page
+
+On **2026-12-20**, the development build passed **355 Lua cases**, **25 Python
+release-tool cases** and Lua 5.1 syntax checks for 22 files. The tests cover
+optional and late loading, combat deferral, shared controls and saved values,
+the sync warning, dependent sliders, menu refreshes and isolated host failures.
+
+The settings fixture also passed against DaylightUI **2.5.2** (API 1.17) and
+**3.0.1** (API 1.32). Each version ran once with core alone after login and once
+with Quests enabled before login. With simulated WoW frames, the fixture clicked
+**Open** on the single plugin listing, checked the page and its controls,
+changed placement, edited opacity, refreshed from a slash command and exercised
+individual, page and display resets. The text-size warning used simulated
+Blizzard popup callbacks.
+
+To repeat both paths, run these commands from a trusted DaylightUI checkout
+containing its `tests/stub.lua` and `tests/questworld.lua` files. Set `QZC` to
+the absolute path of this repository.
+
+```sh
+lua5.1 "$QZC/tools/daylight_settings_fixture.lua" "$QZC"
+lua5.1 "$QZC/tools/daylight_settings_fixture.lua" "$QZC" quests
+```
+
+The development package is `dist/QuestieZoneCompletion-daylight-settings-dev-forever.zip`.
+All 14 installed files matched the validated ZIP after line-ending normalization.
+Previous copies and the install receipt are under
+`.research/install-backups/daylight-menu-20261220T102155Z/`. SavedVariables and
+other addons were untouched. Both manifests still report beta.15.
+
+DaylightUI is absent from the local client. In-game checks remain open.
+
+- With DaylightUI core alone, use **General → Plugins → Questie Zone Completion → Open**.
+  Confirm that placement refers to Questie and that changes persist in `/qzc config` after reload.
+- Enable the Quests module and select its tracker. Check for a single listing,
+  DaylightUI placement labels and the same saved settings after switching profiles.
+- Check the sync warning's visibility, all three choices and Escape, including
+  opening Questie settings. Verify that no protected-action errors occur.
+
 ## Text-size controls in development
 
 On **2026-12-20**, the tracker font controls in installed Questie **12.21.0**
