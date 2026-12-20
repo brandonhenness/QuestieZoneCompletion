@@ -1864,6 +1864,204 @@ return function(test, equal)
         end)
     end)
 
+    test("same-size sync toggles preserve the inline overall row and reservation", function()
+        for _, placement in ipairs({"embedded", "above"}) do
+            for _, scale in ipairs({0.6, 1, 1.8}) do
+                withUI(function(ns, control)
+                    control.style.width = 284
+                    control.style.headerFontSize, control.style.zoneFontSize, control.style.fontSize = 12, 12, 12
+                    local _, top = embeddedFixture(ns, control)
+                    ns.settings.trackerPlacement, ns.settings.showOverall = placement, true
+                    ns.settings.scale, ns.settings.textSize = scale, 12
+                    local overallData = overallProgress()
+                    overallData.completed, overallData.total, overallData.percent = 255, 581, 43
+                    ns.UI:Render(progress(), nil, overallData)
+                    local frame, overall = ns.UI.frame, ns.UI.frame.overall
+                    local height, overallHeight, reserved = frame:GetHeight(), overall.frame:GetHeight(), top.reserved
+                    local barY, percentY = overall.bar.point[3], overall.percent.point[3]
+                    equal(overall.layout.stacked, false)
+                    equal(overall.percent.point[3], 0)
+                    for _, sync in ipairs({false, true, false, true}) do
+                        ns.settings.syncTextSize = sync
+                        ns.UI:ApplySettings()
+                        equal(overall.layout.stacked, false, "the sync source must not select another row")
+                        equal(overall.count.text, "255 / 581")
+                        equal(overall.percent.text, "43%")
+                        equal(overall.count.shown, true)
+                        equal(overall.percent.shown, true)
+                        equal(overall.percent.point[3], percentY)
+                        equal(overall.count.point[2], overall.percent)
+                        equal(overall.count.point[5], 0)
+                        equal(math.abs(overall.bar.point[3] - barY) < 0.000001, true)
+                        equal(math.abs(frame:GetHeight() - height) < 0.000001, true)
+                        equal(math.abs(overall.frame:GetHeight() - overallHeight) < 0.000001, true)
+                        if reserved then equal(math.abs(top.reserved - reserved) < 0.000001, true) end
+                    end
+                end)
+            end
+        end
+    end)
+
+    test("manual overall rows follow available width and return inline after widening", function()
+        for _, placement in ipairs({"embedded", "above"}) do
+            for _, scale in ipairs({0.6, 1, 1.8}) do
+                withUI(function(ns, control)
+                    control.style.width = 500
+                    local tracker = embeddedFixture(ns, control)
+                    ns.settings.trackerPlacement, ns.settings.showOverall = placement, true
+                    ns.settings.syncTextSize, ns.settings.textSize, ns.settings.scale = false, 24, scale
+                    ns.UI:Render(progress(), nil, overallProgress())
+                    local overall = ns.UI.frame.overall
+                    equal(overall.layout.stacked, false, "a wide tracker has room for 24-point values")
+                    local inlineHeight = overall.frame:GetHeight()
+                    for _, width in ipairs({284, 500, 284, 500}) do
+                        control.style.width = width
+                        tracker:SetWidth(width)
+                        ns.UI:ApplySettings()
+                        local stacked = width == 284
+                        equal(overall.layout.stacked, stacked)
+                        equal(overall.count.shown, true)
+                        equal(overall.percent.shown, true)
+                        equal(overall.percent.point[3] < 0, stacked)
+                        equal(overall.frame:GetHeight() > inlineHeight + 0.001, stacked)
+                        if stacked then
+                            equal(-overall.percent.point[3] >= overall.title:GetHeight(), true)
+                            equal(-overall.bar.point[3] >= -overall.percent.point[3] + overall.count:GetHeight(), true)
+                        else
+                            equal(math.abs(overall.frame:GetHeight() - inlineHeight) < 0.000001, true)
+                        end
+                    end
+                end)
+            end
+        end
+    end)
+
+    test("overall row fit uses the latest totals and percentage without a font change", function()
+        for _, placement in ipairs({"embedded", "above"}) do
+            withUI(function(ns, control)
+                control.style.width = 284
+                embeddedFixture(ns, control)
+                ns.settings.trackerPlacement, ns.settings.showOverall = placement, true
+                ns.settings.syncTextSize, ns.settings.textSize = false, 12
+                local small, large = overallProgress(), overallProgress()
+                small.completed, small.total, small.percent = 255, 581, 43
+                large.completed, large.total, large.percent = 12345, 23456, 52
+                ns.UI:Render(progress(), nil, small)
+                local overall = ns.UI.frame.overall
+                local inlineHeight = overall.frame:GetHeight()
+                equal(overall.layout.stacked, false)
+                for _, value in ipairs({large, small, large, small}) do
+                    ns.UI:Render(progress(), nil, value)
+                    equal(overall.layout.stacked, value == large)
+                    equal(overall.count.text, value == large and "12345 / 23456" or "255 / 581")
+                    equal(overall.percent.text, value == large and "52%" or "43%")
+                    equal(overall.count.font[2], 12)
+                    equal(overall.percent.point[3] < 0, value == large)
+                    equal(overall.frame:GetHeight() > inlineHeight, value == large)
+                end
+            end)
+        end
+    end)
+
+    test("overall row fit uses measured font widths rather than the selected point size", function()
+        for _, placement in ipairs({"embedded", "above"}) do
+            withUI(function(ns, control)
+                control.style.width = 284
+                embeddedFixture(ns, control)
+                ns.settings.trackerPlacement, ns.settings.showOverall = placement, true
+                ns.settings.syncTextSize, ns.settings.textSize = false, 32
+                local overall = ns.UI.frame.overall
+                local widths = {title = 90, count = 60, percent = 20}
+                function overall.title:GetUnboundedStringWidth() return widths.title end
+                function overall.count:GetUnboundedStringWidth() return widths.count end
+                function overall.percent:GetUnboundedStringWidth() return widths.percent end
+                ns.UI:Render(progress(), nil, overallProgress())
+                equal(overall.layout.stacked, false, "a narrow custom font can fit even at 32 points")
+                local inlineHeight = overall.frame:GetHeight()
+                widths.title = 180
+                ns.UI:ApplySettings()
+                equal(overall.layout.stacked, true, "a wider font needs another row at the same point size")
+                equal(overall.count.font[2], 32)
+                equal(overall.frame:GetHeight() > inlineHeight, true)
+                widths.title = 90
+                ns.UI:ApplySettings()
+                equal(overall.layout.stacked, false)
+                equal(overall.frame:GetHeight(), inlineHeight)
+            end)
+        end
+    end)
+
+    test("overall fit changes wait until combat or tracker resize settling ends", function()
+        for _, pause in ipairs({"combat", "resize"}) do
+            withUI(function(ns, control)
+                control.style.width = 500
+                local tracker, top = embeddedFixture(ns, control)
+                ns.settings.showOverall, ns.settings.syncTextSize, ns.settings.textSize = true, false, 24
+                local active, settling = false, false
+                ns.Adapter.IsTrackerInteracting = function() return active end
+                function top:IsInteracting() return settling end
+                ns.UI:Render(progress(), nil, overallProgress())
+                local frame, overall = ns.UI.frame, ns.UI.frame.overall
+                local oldHeight, oldReserved, oldWidth = frame:GetHeight(), top.reserved, frame:GetWidth()
+                local oldBarY = overall.bar.point[3]
+                equal(overall.layout.stacked, false)
+                if pause == "combat" then control.combat(true) else active = true end
+                control.style.width = 284
+                tracker:SetWidth(284)
+                local updated = overallProgress()
+                updated.completed, updated.percent = 210, 70
+                ns.UI:Render(progress(), nil, updated)
+                equal(overall.count.text, "210 / 300")
+                equal(overall.layout.stacked, false)
+                equal(overall.bar.point[3], oldBarY)
+                equal(frame:GetWidth(), oldWidth)
+                equal(frame:GetHeight(), oldHeight)
+                equal(top.reserved, oldReserved)
+                if pause == "combat" then
+                    control.combat(false)
+                else
+                    active, settling = false, true
+                    ns.UI:ApplySettings()
+                    equal(overall.layout.stacked, false)
+                    equal(frame:GetHeight(), oldHeight)
+                    equal(top.reserved, oldReserved)
+                    settling = false
+                end
+                ns.UI:ApplySettings()
+                equal(overall.layout.stacked, true)
+                equal(overall.percent.point[3] < 0, true)
+                equal(top.reserved > oldReserved, true)
+                control.style.width = 500
+                tracker:SetWidth(500)
+                ns.UI:ApplySettings()
+                equal(overall.layout.stacked, false)
+                equal(math.abs(top.reserved - oldReserved) < 0.000001, true)
+            end)
+        end
+    end)
+
+    test("separate summary keeps its count row when equal-size sync is toggled", function()
+        withUI(function(ns, control)
+            control.style.headerFontSize, control.style.zoneFontSize, control.style.fontSize = 12, 12, 12
+            ns.settings.showOverall, ns.settings.textSize = true, 12
+            ns.UI:Render(progress(), nil, overallProgress())
+            local frame, overall = ns.UI.frame, ns.UI.frame.overall
+            local height, overallHeight, countY, barY = frame:GetHeight(), overall.frame:GetHeight(),
+                overall.count.point[5], overall.bar.point[5]
+            equal(countY < 0, true, "the separate card has a dedicated count row")
+            for _, sync in ipairs({false, true, false, true}) do
+                ns.settings.syncTextSize = sync
+                ns.UI:ApplySettings()
+                equal(overall.layout.separate, true)
+                equal(overall.count.point[5], countY)
+                equal(overall.bar.point[5], barY)
+                equal(overall.frame:GetHeight(), overallHeight)
+                equal(frame:GetHeight(), height)
+                assertCardBounds(frame, equal)
+            end
+        end)
+    end)
+
     test("synced text follows each live Questie font role and manual text ignores later changes", function()
         withUI(function(ns, control)
             ns.settings.showOverall = true

@@ -193,9 +193,18 @@ local function applyStyle(embedded)
     end
     local headerHeight = embedded and 0 or headerSize + 4
     local bodyOrigin = embedded and 0 or headerHeight + 2
-    -- Manual text gets a dedicated summary count row. Its values must remain
-    -- readable even when the chosen size leaves no room beside the heading.
-    local stacked = ns.settings.syncTextSize == false
+    -- Turning sync off only selects a font size. Keep the summary inline when
+    -- its actual heading and values fit; reserve another row only on overflow.
+    local stacked = false
+    if ns.settings.syncTextSize == false then
+        local overall = frame.overall
+        overall.title:SetFont(titleFont, titleSize, embedded and (style.zoneOutline or style.outline or "") or style.outline or "")
+        overall.title:SetText("Overall progress")
+        local titleWidth, countWidth, percentWidth = measuredWidth(overall.title),
+            measuredWidth(overall.count), measuredWidth(overall.percent)
+        stacked = not (titleWidth and countWidth and percentWidth)
+            or titleWidth + countWidth + percentWidth + 16 > innerWidth
+    end
     local overallCountY = stacked and zoneSize + 4 or 0
     local overallBarY = stacked and overallCountY + overallCountHeight * scale
         or math.max(rowSize + 2, overallCountHeight * scale)

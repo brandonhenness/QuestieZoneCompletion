@@ -10,12 +10,22 @@ setting and an independent 8–32 point slider using the native inverse parent
 dependency. Existing per-character preferences are preserved without a schema
 migration; reset restores sync and a saved manual size of 12 points.
 
-Validation passed **320 Lua cases and 24 Python release-tool cases**. New cases
+Validation passed **326 Lua cases and 24 Python release-tool cases**. New cases
 cover native slider enable/disable updates, corrupt saves and reset, live
 role-based typography, manual-size retention, every placement, scale limits,
 large totals, wrapped rows in narrow trackers, calculating Overall text before
 its first snapshot, and combat/drag/resize layout deferral. Optional DaylightUI
 cases include its global font scaling and measured native layout contracts.
+
+User screenshots then revealed that switching sync off forced Overall progress
+onto another row even at the same effective text size. The correction compares
+the actual heading, current count and percentage widths before reserving an
+extra row. Six regression cases cover the reported `255 / 581 43%` values,
+same-size toggles, width/value changes, custom font metrics, display scales,
+combat/resize deferral, and Separate-window preservation. The corrected
+`UI.lua` was installed with its previous copy and hash receipt backed up under
+`.research/install-backups/text-sync-row-20261220T094721Z/`. The correction has
+not been verified in-game.
 
 These are source/fixture checks, not in-game verification. The development ZIP
 is `dist/QuestieZoneCompletion-text-size-dev-forever.zip`; no new release tag or

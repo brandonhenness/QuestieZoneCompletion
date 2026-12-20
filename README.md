@@ -46,7 +46,7 @@ The addon defaults to **Display: Inside Questie**, **Progress bars: All tracked 
 
 **Sync text size with tracker** is enabled by default and follows Questie's live font settings: counts and percentages use its objective text size, while this addon's headings use its header/zone sizes. When DaylightUI's tracker is active, sync follows DaylightUI instead. To make the text larger independently, open `/qzc config`, turn sync off, and adjust **Text size** from **8 to 32 points**. The slider is disabled while sync is on; turning sync back on preserves your saved manual size. These controls affect this addon's text, including tracked-category and overall progress.
 
-Manual-sized counts use their own row when needed. Wrapped numbers receive enough space above the progress bar, including at larger sizes and in narrow trackers. Attached font and layout changes wait until combat or tracker dragging/resizing ends.
+Manual-sized counts stay beside the heading when they fit and use their own row when needed. Wrapped numbers receive enough space above the progress bar, including at larger sizes and in narrow trackers. Attached font and layout changes wait until combat or tracker dragging/resizing ends.
 
 Resize with Questie's own handle, including its right-click reset. Progress layout waits until the move or resize settles, then fits every bar to the tracker's current content width. Questie keeps control of its manual size and position settings.
 
