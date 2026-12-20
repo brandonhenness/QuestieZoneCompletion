@@ -14,11 +14,20 @@ return function(test, equal)
         local oldSettings, oldSlider, oldButton, oldCombat = Settings, MinimalSliderWithSteppersMixin,
             CreateSettingsButtonInitializer, InCombatLockdown
         local native = {registered = 0, categories = 0, proxies = {}, controls = {}, opened = {}, initializers = {},
-            notices = 0, sounds = 0, layout = {}, displayed = {}, repairs = 0}
+            notices = 0, sounds = 0, layout = {}, displayed = {}, repairs = 0, dependencyUpdates = 0}
         local function initializer(data)
             data.predicates, data.modifyPredicates = {}, {}
             function data:AddShownPredicate(predicate) self.predicates[#self.predicates + 1] = predicate end
             function data:AddModifyPredicate(predicate) self.modifyPredicates[#self.modifyPredicates + 1] = predicate end
+            function data:SetParentInitializer(parent, predicate)
+                self.parentInitializer = parent
+                if predicate then self:AddModifyPredicate(predicate) end
+            end
+            function data:EvaluateModifyPredicates()
+                for _, predicate in ipairs(self.modifyPredicates) do if not predicate() then return false end end
+                return true
+            end
+            function data:EvaluateState() self.enabled = self:EvaluateModifyPredicates() end
             function data:ShouldShow()
                 for _, predicate in ipairs(self.predicates) do if not predicate() then return false end end
                 return true
@@ -28,6 +37,7 @@ return function(test, equal)
         function native:Display()
             self.displayed = {}
             for _, control in ipairs(self.layout) do
+                control:EvaluateState()
                 if control:ShouldShow() then self.displayed[#self.displayed + 1] = control end
             end
         end
@@ -60,6 +70,14 @@ return function(test, equal)
                 -- notified, including an unchanged value (SetValue -> PlaySound).
                 if self.kind == "boolean" then native.sounds = native.sounds + 1 end
                 if native.reenter then self.set(self.get()) end
+                -- SettingsListElement's parent-value callback re-evaluates a
+                -- child's enabled state independently of list visibility.
+                for _, control in ipairs(native.controls) do
+                    if control.parentInitializer and control.parentInitializer.setting == self then
+                        control:EvaluateState()
+                        native.dependencyUpdates = native.dependencyUpdates + 1
+                    end
+                end
                 -- SettingsPanel's registered callback repairs the visible list
                 -- after either a native SetValue or an external NotifyUpdate.
                 native:RepairDisplay()
@@ -84,7 +102,8 @@ return function(test, equal)
             end
         end
         function Settings.CreateSliderOptions(minimum, maximum, step)
-            return {minimum = minimum, maximum = maximum, step = step, SetLabelFormatter = function() end}
+            return {minimum = minimum, maximum = maximum, step = step, labels = {},
+                SetLabelFormatter = function(self, position, formatter) self.labels[position] = formatter end}
         end
         function Settings.CreateControlTextContainer()
             local container = {values = {}}
@@ -263,6 +282,56 @@ return function(test, equal)
         equal(fresh(migrated).settings.sectionScope, "current")
     end)
 
+    test("text-size defaults preserve schema-seven display choices and sanitize corrupt saves", function()
+        local saved = {schemaVersion = 7, sectionScope = "current", showOverall = false,
+            attachToTracker = false, trackerPlacement = "above", scale = 1.4, x = 42, opacity = 0.3}
+        local ns = fresh(saved)
+        equal(ns.settings.syncTextSize, true)
+        equal(ns.settings.textSize, 12)
+        for key, value in pairs(saved) do equal(ns.settings[key], value) end
+        equal(saved.syncTextSize, nil)
+        equal(saved.textSize, nil)
+        for _, entry in ipairs({{value = -30, expected = 8}, {value = 100, expected = 32},
+            {value = 19.4, expected = 19}, {value = 19.6, expected = 20},
+            {value = 0 / 0, expected = 12}, {value = math.huge, expected = 12},
+            {value = -math.huge, expected = 12}, {value = "20", expected = 12},
+            {value = false, expected = 12}, {expected = 12}}) do
+            local settings = fresh({syncTextSize = false, textSize = entry.value}).settings
+            equal(settings.syncTextSize, false)
+            equal(settings.textSize, entry.expected)
+        end
+        equal(fresh({syncTextSize = "false"}).settings.syncTextSize, true)
+        equal(fresh({syncTextSize = 0}).settings.syncTextSize, true)
+    end)
+
+    test("text-size resolution follows live native sizes only while synchronization is enabled", function()
+        local ns = fresh({syncTextSize = true, textSize = 23})
+        equal(ns.Config.GetTextSize(10, 14), 10)
+        equal(ns.Config.GetTextSize(22, 14), 22)
+        equal(ns.Config.GetTextSize(64, 14), 32)
+        equal(ns.Config.GetTextSize(2, 14), 6)
+        equal(ns.Config.GetTextSize(nil, 14), 14)
+        equal(ns.Config.GetTextSize(0 / 0, 14), 14)
+        equal(ns.Config.GetTextSize(math.huge, 14), 14)
+        equal(ns.Config.GetTextSize("18", false), 12)
+        equal(ns.Config.GetTextSize(nil, -20), 6)
+        equal(ns.Config.GetTextSize(nil, math.huge), 12)
+        ns.settings.syncTextSize = false
+        equal(ns.Config.GetTextSize(10, 14), 23)
+        equal(ns.Config.GetTextSize(22, 14), 23)
+        ns.settings.textSize = 22.6
+        equal(ns.Config.GetTextSize(10), 23)
+        ns.settings.textSize = 0 / 0
+        equal(ns.Config.GetTextSize(10), 12)
+        ns.settings.textSize = 23
+        ns.settings.syncTextSize = true
+        equal(ns.Config.GetTextSize(17), 17)
+        equal(ns.settings.textSize, 23)
+        ns.settings = nil
+        equal(ns.Config.GetTextSize(17), 17)
+        equal(ns.Config.GetTextSize(), 12)
+    end)
+
     test("overall slash control accepts only on off and preserves section and progress modes", function()
         local ns = fresh({schemaVersion = 7, showOverall = false, progressMode = "available",
             sectionScope = "all", attachToTracker = false})
@@ -374,7 +443,7 @@ return function(test, equal)
             equal(native.categories, 1)
             equal(native.registered, 1)
             equal(native.name, "Questie Zone Completion")
-            equal(#native.controls, 8)
+            equal(#native.controls, 10)
             equal(#native.initializers, 2)
             equal(ns.Config.ToggleWindow, nil)
             equal(native.proxies.QuestieZoneCompletion_locked, nil)
@@ -409,9 +478,98 @@ return function(test, equal)
             equal(sections.options()[1].title, "Current zone")
             equal(sections.options()[2].value, "all")
             equal(sections.options()[2].title, "All tracked categories")
-            equal(string.find(native.controls[7].tooltip, "active quest tracker", 1, true) ~= nil, true)
-            equal(string.find(native.controls[8].tooltip, "Separate window", 1, true) ~= nil, true)
-            equal(string.find(native.controls[8].tooltip, "follow the active tracker's background", 1, true) ~= nil, true)
+            equal(native.controls[7].setting.title, "Sync text size with tracker")
+            equal(native.controls[8].setting.title, "Text size")
+            equal(string.find(native.controls[9].tooltip, "active quest tracker", 1, true) ~= nil, true)
+            equal(string.find(native.controls[10].tooltip, "Separate window", 1, true) ~= nil, true)
+            equal(string.find(native.controls[10].tooltip, "follow the active tracker's background", 1, true) ~= nil, true)
+        end)
+    end)
+
+    test("native text slider stays visible and follows its inverse sync dependency immediately", function()
+        withNative(function(native)
+            local ns = fresh({schemaVersion = 7, textSize = 24})
+            equal(ns.Config.Open(), true)
+            local checkbox, slider = native.controls[7], native.controls[8]
+            local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+            local size = native.proxies.QuestieZoneCompletion_textSize
+            equal(checkbox.kind, "Checkbox")
+            equal(checkbox.setting.default, true)
+            equal(slider.kind, "Slider")
+            equal(slider.parentInitializer, checkbox)
+            equal(slider.options.minimum, 8)
+            equal(slider.options.maximum, 32)
+            equal(slider.options.step, 1)
+            equal(slider.options.labels[MinimalSliderWithSteppersMixin.Label.Right](24), "24 pt")
+            equal(native:IsDisplayed(slider), true)
+            equal(slider.enabled, false)
+            equal(size.get(), 24)
+            sync:SetValue(false)
+            equal(slider.enabled, true)
+            equal(native:IsDisplayed(slider), true)
+            equal(size.get(), 24)
+            equal(ns.Config.GetTextSize(10), 24)
+            size:SetValue(23)
+            equal(ns.Config.GetTextSize(10), 23)
+            sync:SetValue(true)
+            equal(slider.enabled, false)
+            equal(size.get(), 23)
+            equal(ns.Config.GetTextSize(10), 10)
+            sync:SetValue(false)
+            equal(slider.enabled, true)
+            equal(size.get(), 23)
+            equal(native.dependencyUpdates, 3)
+            equal(native.notices, 0)
+            equal(native.sounds, 3)
+            equal(ns.applications, 4)
+            equal(ns.refreshes, 4)
+            ns.settings.syncTextSize = true
+            ns.Config.RefreshControls()
+            equal(slider.enabled, false)
+            equal(size.get(), 23)
+            equal(native.dependencyUpdates, 4)
+            equal(native.notices, 1)
+            equal(native.sounds, 4)
+            for _ = 1, 4 do ns.Config.RefreshControls() end
+            equal(native.dependencyUpdates, 4)
+            equal(native.notices, 1)
+            equal(native.sounds, 4)
+        end)
+    end)
+
+    test("native manual text-size writes sanitize values and reset restores synchronized defaults", function()
+        withNative(function(native)
+            local ns = fresh({syncTextSize = false, textSize = 20})
+            ns.Config.Open()
+            local size = native.proxies.QuestieZoneCompletion_textSize
+            local sync = native.proxies.QuestieZoneCompletion_syncTextSize
+            local slider = native.controls[8]
+            equal(slider.enabled, true)
+            for _, entry in ipairs({{value = -10, expected = 8}, {value = 80, expected = 32},
+                {value = 20.6, expected = 21}, {value = math.huge, expected = 12},
+                {value = 20, expected = 20}, {value = 0 / 0, expected = 12}}) do
+                size.set(entry.value)
+                equal(ns.settings.textSize, entry.expected)
+                equal(ns.Config.GetTextSize(10), entry.expected)
+            end
+            local applications, refreshes = ns.applications, ns.refreshes
+            for _, value in ipairs({"22", false, {}}) do size.set(value) end
+            size.set(nil)
+            for _, value in ipairs({"false", 0, {}}) do sync.set(value) end
+            sync.set(nil)
+            equal(ns.settings.syncTextSize, false)
+            equal(ns.settings.textSize, 12)
+            equal(ns.applications, applications)
+            equal(ns.refreshes, refreshes)
+            size.set(23)
+            ns.Config.Reset()
+            equal(sync.get(), true)
+            equal(size.get(), 12)
+            equal(slider.enabled, false)
+            equal(native:IsDisplayed(slider), true)
+            equal(native.sounds, 1)
+            equal(fresh(ns.settings).settings.syncTextSize, true)
+            equal(fresh(ns.settings).settings.textSize, 12)
         end)
     end)
 
@@ -422,18 +580,18 @@ return function(test, equal)
                 ns.DaylightIntegration = {IsSelected = function() return daylight end}
                 equal(ns.Config.Open(), true)
                 local display = native.proxies.QuestieZoneCompletion_display
-                local opacity = native.controls[8]
+                local opacity = native.controls[10]
                 equal(opacity:ShouldShow(), false)
                 equal(native:IsDisplayed(opacity), false)
-                equal(#native.displayed, 9)
-                equal(native.displayed[8], native.initializers[1])
+                equal(#native.displayed, 11)
+                equal(native.displayed[10], native.initializers[1])
                 for _, mode in ipairs({"standalone", "above", "standalone", "embedded", "standalone", "above", "embedded"}) do
                     display:SetValue(mode)
                     local separate = mode == "standalone"
                     equal(opacity:ShouldShow(), separate)
                     equal(native:IsDisplayed(opacity), separate)
-                    equal(#native.displayed, separate and 10 or 9)
-                    equal(native.displayed[8], separate and opacity or native.initializers[1])
+                    equal(#native.displayed, separate and 12 or 11)
+                    equal(native.displayed[10], separate and opacity or native.initializers[1])
                     equal(ns.settings.opacity, 0.35)
                 end
                 equal(ns.applications, 7)
@@ -454,7 +612,7 @@ return function(test, equal)
             local ns = fresh({schemaVersion = 7, attachToTracker = false, trackerPlacement = "above", opacity = 0.35})
             ns.Config.Open()
             native.reenter = true
-            local opacity = native.controls[8]
+            local opacity = native.controls[10]
             equal(native:IsDisplayed(opacity), true)
             ns.Config.HandleCommand("placement embedded")
             equal(native:IsDisplayed(opacity), true)
@@ -492,11 +650,11 @@ return function(test, equal)
         withNative(function(native)
             local ns = fresh({schemaVersion = 7, attachToTracker = false, opacity = 0.4})
             ns.Config.Open()
-            local opacity = native.controls[8]
+            local opacity = native.controls[10]
             equal(native:IsDisplayed(opacity), true)
             native.initializers[1].click()
             equal(native:IsDisplayed(opacity), false)
-            equal(#native.displayed, 9)
+            equal(#native.displayed, 11)
             equal(ns.settings.opacity, 0.85)
             equal(native.notices, 2)
             equal(native.sounds, 0)

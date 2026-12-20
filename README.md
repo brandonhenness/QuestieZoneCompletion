@@ -8,6 +8,8 @@ A compact companion addon for **World of Warcraft: Forever**, using Questie's ex
 
 This beta restores percentages and colored bars after Questie 12.19's Journey rewrite, including opening Journey from a progress bar. It retains older Questie support, optional DaylightUI integration, the compact Separate window and saved preferences. The user confirmed the gray-bar issue is fixed in-game; wider client and DaylightUI checks remain open. See the [testing notes](docs/testing.md).
 
+**In development:** Tracker text-size sync and the independent Text size slider described below are available from source; the published beta.15 package does not include them yet.
+
 ## Features
 
 - Current-zone counts, percentage and separate completed, in-progress, available and missing-requirement segments.
@@ -17,7 +19,7 @@ This beta restores percentages and colored bars after Questie 12.19's Journey re
 - Overall progress across unique eligible known Questie quests for the current character, enabled by default.
 - Optional above-tracker or independent placement; attached displays wait for Questie's tracker before appearing.
 - Direct access to Journey's **Quests by Zone** tab, plus a settings button and collapsible header in the separate display.
-- Per-character controls for placement, scale, opacity, visibility and hide-when-complete in Blizzard's **Options > AddOns** menu.
+- Per-character controls for text size, placement, scale, opacity, visibility and hide-when-complete in Blizzard's **Options > AddOns** menu.
 
 ## Requirements and installation
 
@@ -36,11 +38,15 @@ When DaylightUI's own tracker is selected, **Display** reads **Inside DaylightUI
 
 Counts still use Questie's full eligible groups and the shared Quest count setting, rather than only DaylightUI's displayed quests. Move the DaylightUI tracker with **`/dui unlock`**. Existing per-character display choices are retained without a new settings migration. See the [DaylightUI integration contract](docs/questie-integration.md#optional-daylightui-companion) and pending [client checks](docs/testing.md#daylightui-development-status).
 
-DaylightUI progress starts from its native typography. This addon's **Scale** control now changes companion text and bar thickness inside or above DaylightUI while keeping the bars within the tracker's width. Native headings and tracker size are unchanged; extra space is reserved for the scaled progress. Geometry changes wait until combat or a native zone drag ends.
+With **Sync text size with tracker** enabled, DaylightUI progress follows its native typography. Turn sync off to use this addon's **Text size** slider. **Scale** changes companion text and bar thickness inside or above DaylightUI while keeping the bars within the tracker's width. Native headings and tracker size are unchanged; extra space is reserved for the progress. Geometry changes wait until combat or a native zone drag ends.
 
 ## Usage
 
 The addon defaults to **Display: Inside Questie**, **Progress bars: All tracked categories**, **Quest count: Available quests**, and **Show overall progress** enabled. Compact counts and bars appear beneath Questie's matching native headings, with no second **Zone Completion** header. They follow Questie's visibility and collapse controls. Hold **Ctrl** and drag to reposition the group.
+
+**Sync text size with tracker** is enabled by default and follows Questie's live font settings: counts and percentages use its objective text size, while this addon's headings use its header/zone sizes. When DaylightUI's tracker is active, sync follows DaylightUI instead. To make the text larger independently, open `/qzc config`, turn sync off, and adjust **Text size** from **8 to 32 points**. The slider is disabled while sync is on; turning sync back on preserves your saved manual size. These controls affect this addon's text, including tracked-category and overall progress.
+
+Manual-sized counts use their own row when needed. Wrapped numbers receive enough space above the progress bar, including at larger sizes and in narrow trackers. Attached font and layout changes wait until combat or tracker dragging/resizing ends.
 
 Resize with Questie's own handle, including its right-click reset. Progress layout waits until the move or resize settles, then fits every bar to the tracker's current content width. Questie keeps control of its manual size and position settings.
 

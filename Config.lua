@@ -8,6 +8,8 @@ local defaults = {
     visible = true,
     collapsed = false,
     scale = 1,
+    syncTextSize = true,
+    textSize = 12,
     opacity = 0.85,
     hideComplete = false,
     progressMode = "available",
@@ -28,6 +30,17 @@ local function bounded(value, fallback, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
+local function textSize(value)
+    return math.floor(bounded(value, defaults.textSize, 8, 32) + 0.5)
+end
+
+function Config.GetTextSize(nativeSize, fallback)
+    if ns.settings and ns.settings.syncTextSize == false then
+        return textSize(ns.settings.textSize)
+    end
+    return bounded(nativeSize, bounded(fallback, defaults.textSize, 6, 32), 6, 32)
+end
+
 function Config.Initialize(saved)
     local source = type(saved) == "table" and saved or {}
     local settings = {}
@@ -38,6 +51,7 @@ function Config.Initialize(saved)
         end
     end
     settings.scale = bounded(source.scale, defaults.scale, 0.6, 1.8)
+    settings.textSize = textSize(source.textSize)
     settings.opacity = bounded(source.opacity, defaults.opacity, 0, 1)
     settings.x = bounded(source.x, defaults.x, -10000, 10000)
     settings.y = bounded(source.y, defaults.y, -10000, 10000)
@@ -118,6 +132,7 @@ local function proxy(key, valueType, title)
             if key == "trackerPlacement" and value ~= "embedded" and value ~= "above" then return end
             if key == "sectionScope" and value ~= "current" and value ~= "all" then return end
             if key == "scale" then value = bounded(value, defaults.scale, 0.6, 1.8) end
+            if key == "textSize" then value = textSize(value) end
             if key == "opacity" then value = bounded(value, defaults.opacity, 0, 1) end
             if ns.settings[key] == value then return end
             ns.settings[key] = value
@@ -198,6 +213,15 @@ function Config.RegisterSettings()
         end, "Applies inside the active quest tracker. Counts cover each full known group, including quests outside your quest log.")
         Settings.CreateCheckbox(category, proxy("hideComplete", Settings.VarType.Boolean, "Hide completed bars"),
             "Hide each bar when every quest included by Quest count is completed.")
+        local sync = Settings.CreateCheckbox(category,
+            proxy("syncTextSize", Settings.VarType.Boolean, "Sync text size with tracker"),
+            "Match Questie's objective text for counts and its heading text for titles. Uses DaylightUI's sizes when active. Turn off to choose Text size.")
+        local text = addSlider("textSize", "Text size", 8, 32, 1,
+            "Choose the size of this addon's text. Turn off Sync text size with tracker to adjust it.",
+            function(value) return string.format("%d pt", value) end)
+        -- The parent callback re-evaluates the inverse dependency immediately
+        -- when the native checkbox changes, without replaying its update sound.
+        text:SetParentInitializer(sync, function() return ns.settings.syncTextSize == false end)
         addSlider("scale", "Scale", 0.6, 1.8, 0.05,
             "Adjust progress display size in the separate window or active quest tracker.",
             function(value) return string.format("%.2fx", value) end)

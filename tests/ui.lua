@@ -31,6 +31,11 @@ return function(test, equal)
             function item:SetWordWrap(value) self.wordWrap = value end
             function item:SetMaxLines(value) self.maxLines = value end
             function item:GetUnboundedStringWidth() return #(self.text or "") * ((self.font and self.font[2]) or 12) * 0.6 end
+            function item:GetStringHeight()
+                local size = self.font and self.font[2] or 12
+                local lines = self.wordWrap and math.max(1, math.ceil(self:GetUnboundedStringWidth() / math.max(1, self.width))) or 1
+                return size * lines
+            end
             function item:SetFrameStrata() end
             function item:SetMovable() end
             function item:SetClampedToScreen(value) self.clamped = value end
@@ -1856,6 +1861,263 @@ return function(test, equal)
             equal(ns.UI.frame:IsVisible(), true)
             equal(view.frame:IsVisible(), true)
             equal(ns.UI.frame.overall.count.text, "210 / 300")
+        end)
+    end)
+
+    test("synced text follows each live Questie font role and manual text ignores later changes", function()
+        withUI(function(ns, control)
+            ns.settings.showOverall = true
+            ns.UI:Render(progress(), nil, overallProgress())
+            local frame = ns.UI.frame
+            equal(ns.settings.syncTextSize, true)
+            control.style.headerFontSize, control.style.zoneFontSize, control.style.fontSize = 22, 19, 17
+            ns.UI:ApplySettings()
+            equal(frame.header.label.font[2], 22)
+            equal(frame.title.font[2], 19)
+            equal(frame.count.font[2], 17)
+            equal(frame.overall.title.font[2], 19)
+            equal(frame.overall.percent.font[2], 17)
+            ns.settings.syncTextSize, ns.settings.textSize = false, 24
+            ns.UI:ApplySettings()
+            local manualHeight = frame:GetHeight()
+            for _, label in ipairs({frame.header.label, frame.title, frame.count, frame.percent,
+                frame.overall.title, frame.overall.count, frame.overall.percent}) do equal(label.font[2], 24) end
+            assertCardBounds(frame, equal)
+            control.style.headerFontSize, control.style.zoneFontSize, control.style.fontSize = 9, 10, 8
+            ns.UI:ApplySettings()
+            equal(frame.count.font[2], 24)
+            equal(frame:GetHeight(), manualHeight)
+            ns.settings.syncTextSize = true
+            ns.UI:ApplySettings()
+            equal(frame.header.label.font[2], 9)
+            equal(frame.title.font[2], 10)
+            equal(frame.count.font[2], 8)
+            equal(ns.settings.textSize, 24, "sync preserves the independent manual choice")
+        end)
+    end)
+
+    test("manual card text stays within its padded layout at both slider limits and display scales", function()
+        withUI(function(ns)
+            ns.settings.syncTextSize, ns.settings.showOverall = false, true
+            for _, size in ipairs({8, 20, 32}) do
+                for _, scale in ipairs({0.6, 1, 1.8}) do
+                    ns.settings.textSize, ns.settings.scale = size, scale
+                    ns.UI:Render(progress(), nil, overallProgress())
+                    local frame = ns.UI.frame
+                    equal(frame.count.font[2], size)
+                    equal(frame:GetScale(), scale)
+                    assertCardBounds(frame, equal)
+                    local count, bar = cardRectangle(frame.count, frame), cardRectangle(frame.bar, frame)
+                    equal(bar.y > count.y + count.h, true)
+                    ns.settings.collapsed = true
+                    ns.UI:ApplySettings()
+                    assertCardBounds(frame, equal)
+                    equal(frame:GetHeight(), frame.layout.headerHeight + 24)
+                    ns.settings.collapsed = false
+                end
+            end
+        end)
+    end)
+
+    test("above Questie applies manual text size without changing the tracker font profile", function()
+        withUI(function(ns, control)
+            local tracker = control.object(UIParent)
+            ns.Adapter.GetTrackerAnchor = function() return tracker end
+            ns.settings.attachToTracker, ns.settings.trackerPlacement = true, "above"
+            ns.settings.syncTextSize, ns.settings.textSize, ns.settings.showOverall = false, 26, true
+            ns.UI:Render(progress(), nil, overallProgress())
+            local frame = ns.UI.frame
+            equal(frame.header.label.font[2], 26)
+            equal(frame.count.font[2], 26)
+            equal(frame.overall.title.font[2], 26)
+            equal(-frame.bar.point[3] > -frame.count.point[3] + frame.count.font[2], true)
+            equal(-frame.overall.bar.point[3] > frame.overall.percent.font[2], true)
+            equal(control.style.fontSize, 12)
+            equal(control.style.headerFontSize, 14)
+        end)
+    end)
+
+    test("large embedded counts reserve space above bars without restyling native headings", function()
+        withUI(function(ns, control)
+            local _, top, integration, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "Barrens")
+            current.line.label:SetFont("Native.ttf", 12, "OUTLINE")
+            integration.sections = {current}
+            ns.settings.showOverall, ns.settings.syncTextSize, ns.settings.textSize = true, false, 24
+            control.style.width = 500
+            for _, scale in ipairs({0.6, 1, 1.8}) do
+                ns.settings.scale = scale
+                ns.UI:Render(progress(), nil, overallProgress())
+                local frame, view = ns.UI.frame, ns.UI.sectionViews[current.line]
+                equal(math.abs(view.count.font[2] * scale - 24) < 0.000001, true)
+                equal(math.abs(frame.overall.title.font[2] * scale - 24) < 0.000001, true)
+                equal(view.count.shown, true)
+                equal(current.line.label.font[2], 12)
+                equal(current.line.label:GetHeight(), 14)
+                equal(-view.bar.point[5] >= view.count:GetHeight(), true)
+                equal(integration.draws[1].extra > 2 + 4 * scale + 3, true)
+                equal(math.abs(view.bar:GetWidth() * scale - 456) < 0.000001, true)
+                equal(-frame.overall.bar.point[3] >= frame.overall.percent:GetHeight(), true)
+                equal(top.reserved >= frame.overall.percent:GetHeight() * scale, true)
+            end
+            current.collapsed = true
+            ns.UI:ApplySettings()
+            equal(ns.UI.sectionViews[current.line].bar.shown, false)
+            equal(integration.draws[1].extra, 12, "collapsed counts retain only their extra text height")
+        end)
+    end)
+
+    test("large manual counts use their own row in an ordinary narrow tracker", function()
+        withUI(function(ns, control)
+            local _, top, integration, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "A long localized zone heading")
+            integration.sections = {current}
+            ns.settings.showOverall, ns.settings.syncTextSize = true, false
+            for _, size in ipairs({24, 32}) do
+                for _, scale in ipairs({0.6, 1, 1.8}) do
+                    ns.settings.textSize, ns.settings.scale = size, scale
+                    ns.UI:Render(progress(), nil, overallProgress())
+                    local frame, view = ns.UI.frame, ns.UI.sectionViews[current.line]
+                    equal(view.count.shown, true, "enlarging text must not hide the progress numbers")
+                    equal(view.count:GetWidth() * scale <= 260, true)
+                    local countTop = -view.count.point[5] * scale
+                    local countBottom = countTop + view.count:GetHeight() * scale
+                    equal(countTop >= current.line.label:GetHeight() + 2, true)
+                    equal(-view.bar.point[5] * scale >= countBottom, true)
+                    equal(current.line.label:GetHeight() + integration.draws[1].extra >= countBottom, true)
+                    equal(frame.overall.count.shown, true)
+                    equal(frame.overall.percent.shown, true)
+                    equal(frame.overall.title:GetWidth(), frame.overall.layout.innerWidth)
+                    equal(-frame.overall.percent.point[3] >= frame.overall.title:GetHeight(), true)
+                    equal(-frame.overall.bar.point[3] >= -frame.overall.percent.point[3]
+                        + frame.overall.percent:GetHeight(), true)
+                    equal(top.reserved >= frame.overall.frame:GetHeight() * scale, true)
+                end
+            end
+            current.collapsed = true
+            ns.UI:ApplySettings()
+            local view = ns.UI.sectionViews[current.line]
+            equal(view.count.shown, true)
+            equal(view.bar.shown, false)
+            equal(integration.draws[1].extra > 0, true, "a collapsed category still reserves its visible count row")
+            ns.settings.syncTextSize = true
+            ns.UI:ApplySettings()
+            equal(view.count.shown, false, "synced text retains the native inline heading policy")
+            equal(integration.draws[1].extra, 0)
+        end)
+    end)
+
+    test("manual maximum-size counts wrap inside reserved rows instead of clipping large totals", function()
+        withUI(function(ns, control)
+            local tracker, top, integration, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "A long zone name")
+            integration.sections = {current}
+            control.style.width = 284
+            tracker:SetWidth(284)
+            ns.settings.showOverall, ns.settings.syncTextSize, ns.settings.textSize = true, false, 32
+            local data, overall = progress(), overallProgress()
+            data.completed, data.total, data.percent = 12345, 23456, 52
+            overall.completed, overall.total, overall.percent = 12345, 23456, 52
+            ns.UI:Render(data, nil, overall)
+            local frame, view = ns.UI.frame, ns.UI.sectionViews[current.line]
+            equal(view.count.text, "12345 / 23456  52%")
+            equal(view.count.wordWrap, true)
+            equal(view.count:GetStringHeight() > 32, true)
+            equal(view.count:GetHeight() >= view.count:GetStringHeight(), true)
+            equal(-view.bar.point[5] >= -view.count.point[5] + view.count:GetHeight(), true)
+            equal(frame.overall.count.text, "12345 / 23456")
+            equal(frame.overall.count:GetHeight() >= frame.overall.count:GetStringHeight(), true)
+            equal(-frame.overall.bar.point[3] >= -frame.overall.percent.point[3]
+                + frame.overall.count:GetHeight(), true)
+            equal(top.reserved >= frame.overall.frame:GetHeight(), true)
+            ns.settings.trackerPlacement = "above"
+            ns.UI:Render(data, nil, overall)
+            equal(frame.count.text, "12345 / 23456")
+            equal(frame.count:GetHeight() >= frame.count:GetStringHeight(), true)
+            equal(-frame.bar.point[3] >= -frame.count.point[3] + frame.count:GetHeight(), true)
+            equal(frame.overall.count:GetHeight() >= frame.overall.count:GetStringHeight(), true)
+            equal(-frame.overall.bar.point[3] >= -frame.overall.percent.point[3]
+                + frame.overall.count:GetHeight(), true)
+        end)
+    end)
+
+    test("manual startup measures the calculating overall text before its first snapshot", function()
+        for _, placement in ipairs({"embedded", "above", "standalone"}) do
+            withUI(function(ns, control)
+                if placement ~= "standalone" then
+                    embeddedFixture(ns, control)
+                    ns.settings.trackerPlacement = placement
+                end
+                ns.UI:Render(progress())
+                local overall = ns.UI.frame.overall
+                equal(overall.count.text, "Calculating...")
+                equal(overall.count:GetHeight() >= overall.count:GetStringHeight(), true)
+                if placement ~= "standalone" then
+                    equal(overall.count:GetStringHeight() > overall.count.font[2], true)
+                    equal(-overall.bar.point[3] >= -overall.percent.point[3] + overall.count:GetHeight(), true)
+                end
+            end, {syncTextSize = false, textSize = 32, showOverall = true})
+        end
+    end)
+
+    test("synced objective text larger than zone text clears the embedded overall bar", function()
+        withUI(function(ns, control)
+            local _, top, integration, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "Barrens")
+            integration.sections = {current}
+            control.style.fontSize, control.style.zoneFontSize, control.style.width = 26, 12, 500
+            ns.settings.showOverall = true
+            ns.UI:Render(progress(), nil, overallProgress())
+            local frame, view = ns.UI.frame, ns.UI.sectionViews[current.line]
+            equal(frame.overall.title.font[2], 12)
+            equal(frame.overall.percent.font[2], 26)
+            equal(-frame.overall.bar.point[3] >= frame.overall.percent:GetHeight(), true)
+            equal(-view.bar.point[5] >= view.count:GetHeight(), true)
+            equal(top.reserved > 26, true)
+        end)
+    end)
+
+    test("text size changes defer embedded fonts and reservations during combat and tracker resizing", function()
+        withUI(function(ns, control)
+            local _, top, integration, makeSection = nativeSectionsFixture(ns, control)
+            local current = makeSection(17, "Barrens")
+            integration.sections = {current}
+            ns.settings.showOverall = true
+            ns.UI:Render(progress(), nil, overallProgress())
+            local frame, view = ns.UI.frame, ns.UI.sectionViews[current.line]
+            local height, extra = top.reserved, integration.draws[1].extra
+            ns.settings.syncTextSize, ns.settings.textSize = false, 28
+            control.combat(true)
+            local updated = progress()
+            updated.completed, updated.percent = 20, 20
+            ns.UI:Render(updated, nil, overallProgress())
+            equal(view.count.font[2], 12)
+            equal(view.count.text, "20 / 100  20%")
+            equal(frame.overall.percent.font[2], 12)
+            equal(frame.overall.count.wordWrap, false, "combat retains the established text layout")
+            equal(top.reserved, height)
+            equal(integration.draws[1].extra, extra)
+            control.combat(false)
+            ns.Adapter.IsTrackerInteracting = function() return true end
+            ns.UI:ApplySettings()
+            equal(view.count.font[2], 12)
+            equal(top.reserved, height)
+            ns.Adapter.IsTrackerInteracting = function() return false end
+            ns.UI:ApplySettings()
+            equal(view.count.font[2], 28)
+            equal(frame.overall.percent.font[2], 28)
+            equal(frame.overall.count.wordWrap, true)
+            equal(top.reserved > height, true)
+            equal(integration.draws[1].extra > extra, true)
+            control.combat(true)
+            ns.settings.syncTextSize = true
+            ns.UI:ApplySettings()
+            equal(frame.overall.count.wordWrap, true)
+            equal(frame.overall.percent.font[2], 28)
+            control.combat(false)
+            ns.UI:ApplySettings()
+            equal(frame.overall.count.wordWrap, false)
+            equal(frame.overall.percent.font[2], 12)
         end)
     end)
 

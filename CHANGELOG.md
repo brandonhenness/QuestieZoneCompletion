@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add **Sync text size with tracker**, enabled by default, to follow Questie's live header, zone and objective text sizes, or DaylightUI's typography when its tracker is active.
+- Add a per-character **Text size** slider from 8 to 32 points, enabled when sync is off. Keep the saved manual size when toggling sync and apply it to this addon's text in every placement.
+- Reserve space for larger counts so they clear progress bars and following quest rows; keep geometry changes deferred during combat or tracker interaction.
+
 ## 0.2.0-beta.15
 
 Fixes gray progress bars after updating to Questie 12.19. Requires compatible **Questie** and **QuestieDB** builds for **World of Warcraft: Forever**.

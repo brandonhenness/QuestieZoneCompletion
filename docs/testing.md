@@ -1,5 +1,44 @@
 # Validation and manual test matrix
 
+## Text-size controls in development
+
+On **2026-12-20**, the tracker font controls in installed Questie **12.21.0**
+and Forever's native Settings implementation were inspected. Questie's header,
+zone and objective-size setters call its existing tracker update path, which
+the addon already observes. This change adds a synced-by-default text-size
+setting and an independent 8–32 point slider using the native inverse parent
+dependency. Existing per-character preferences are preserved without a schema
+migration; reset restores sync and a saved manual size of 12 points.
+
+Validation passed **320 Lua cases and 24 Python release-tool cases**. New cases
+cover native slider enable/disable updates, corrupt saves and reset, live
+role-based typography, manual-size retention, every placement, scale limits,
+large totals, wrapped rows in narrow trackers, calculating Overall text before
+its first snapshot, and combat/drag/resize layout deferral. Optional DaylightUI
+cases include its global font scaling and measured native layout contracts.
+
+These are source/fixture checks, not in-game verification. The development ZIP
+is `dist/QuestieZoneCompletion-text-size-dev-forever.zip`; no new release tag or
+CurseForge publication is part of this change. Lua 5.1 syntax compilation passed
+for all 20 project/test files, and the thirteen-member package was validated.
+
+The three changed runtime files (`Config.lua`, `UI.lua` and the optional
+companion's `DaylightIntegration.lua`) were installed locally on the same date.
+Each previous installed file matched the committed beta.15 source before the
+update, was backed up under
+`.research/install-backups/text-size-20261220T093802Z/`, and was verified against
+the new source after copying. The installation receipt records the old/new
+hashes. This is an unreleased local build; the installed manifests remain at
+beta.15. SavedVariables and upstream addon files were not changed.
+
+Client checks still needed:
+
+- Change Questie's objective, zone and header sizes while sync is enabled.
+- Disable sync, resize text, re-enable sync and confirm the saved manual choice.
+- Check larger counts and Overall progress in narrow trackers and all placements.
+- Confirm native slider disabled styling, font rendering and deferred combat/
+  tracker-interaction updates, including the optional DaylightUI companion.
+
 ## Questie 12.19 compatibility
 
 On **2026-12-11**, installed Questie **12.19.1** was checked after gray bars were

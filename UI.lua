@@ -20,6 +20,12 @@ local function integer(value)
     return type(value) == "number" and value >= 0 and value < math.huge and value == value and math.floor(value) or 0
 end
 
+local function hasProgress(progress)
+    return progress.status == "ready" and type(progress.percent) == "number"
+        and progress.percent >= 0 and progress.percent <= 100
+        and integer(progress.unknown) == 0 and integer(progress.total) > 0
+end
+
 local function font(parent, template, point, x, y)
     local result = parent:CreateFontString(nil, "OVERLAY", template)
     result:SetPoint(point, x, y)
@@ -32,16 +38,39 @@ local function measuredWidth(label)
     if label.GetStringWidth then return label:GetStringWidth() end
 end
 
+local function summaryText(progress, overall)
+    progress = progress or (overall and {status = "calculating"} or {})
+    if hasProgress(progress) then
+        return string.format("%d / %d", integer(progress.completed), integer(progress.total)),
+            string.format("%d%%", math.floor(progress.percent))
+    end
+    if overall and (progress.status == "calculating" or progress.status == "waiting") then
+        return "Calculating...", DASH
+    end
+    local hasCount = progress.completed ~= nil and progress.status ~= "waiting" and progress.status ~= "unavailable"
+        and progress.status ~= "calculating"
+    return hasCount and string.format("%d / %s", integer(progress.completed), DASH) or DASH, DASH
+end
+
+local function manualCountHeight(target, progress, width, size, overall)
+    local text, percent = summaryText(progress, overall)
+    target.percent:SetText(percent)
+    local percentWidth = math.min(width, math.max(1, measuredWidth(target.percent) or size * 3))
+    target.count:SetWidth(math.max(1, width - percentWidth - 8))
+    target.count:SetWordWrap(true)
+    target.count:SetText(text)
+    target.count:SetHeight(0)
+    return math.max(size, target.count:GetStringHeight())
+end
+
 local function applySeparateStyle(style)
     local padding, headerGap, sectionGap = 12, 10, 14
     local headerFont = style.headerFont or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     local bodyFont, titleFont = style.font or headerFont, style.zoneFont or style.font or headerFont
-    local headerSize = math.max(6, math.min(32, style.headerFontSize or 12))
-    local bodySize = math.max(6, math.min(32, style.fontSize or 10))
-    local titleSize = math.max(6, math.min(32, style.zoneFontSize or bodySize))
+    local headerSize = ns.Config.GetTextSize(style.headerFontSize, 12)
+    local bodySize = ns.Config.GetTextSize(style.fontSize, 10)
+    local titleSize = ns.Config.GetTextSize(style.zoneFontSize, bodySize)
     local headerHeight, titleHeight, countHeight = headerSize + 2, titleSize + 2, bodySize + 2
-    local countY, barY = titleHeight + 3, titleHeight + 3 + countHeight + 6
-    local sectionHeight = barY + 4
     frame.header.label:SetFont(headerFont, headerSize, style.headerOutline or style.outline or "")
     -- Both header states share one width, so collapsing a large-font card does
     -- not move its clamped screen position.
@@ -52,11 +81,24 @@ local function applySeparateStyle(style)
     local innerWidth = width - padding * 2
     local expanded = not ns.settings.collapsed
     local currentVisible, overallVisible = expanded and UI.showCurrentSummary, expanded and UI.showOverallSummary
+    if ns.settings.syncTextSize == false then
+        for _, target in ipairs({frame, frame.overall}) do
+            target.count:SetFont(bodyFont, bodySize, style.outline or "")
+            target.percent:SetFont(bodyFont, bodySize, style.outline or "")
+        end
+        if currentVisible then countHeight = math.max(countHeight,
+            manualCountHeight(frame, lastProgress, innerWidth, bodySize) + 2) end
+        if overallVisible then countHeight = math.max(countHeight,
+            manualCountHeight(frame.overall, lastOverall, innerWidth, bodySize, true) + 2) end
+    end
+    local countY, barY = titleHeight + 3, titleHeight + 3 + countHeight + 6
+    local sectionHeight = barY + 4
     local bodyCount = (currentVisible and 1 or 0) + (overallVisible and 1 or 0)
     local bodyY = padding + headerHeight + headerGap
     local height = padding * 2 + headerHeight
     if bodyCount > 0 then height = height + headerGap + bodyCount * sectionHeight + (bodyCount - 1) * sectionGap end
     frame.layout = {innerWidth = innerWidth, bodySize = bodySize, embedded = false, separate = true,
+        manual = ns.settings.syncTextSize == false,
         padding = padding, headerHeight = headerHeight, sectionHeight = sectionHeight}
     frame:SetSize(width, height)
     frame.header:Show()
@@ -99,7 +141,8 @@ local function applySeparateStyle(style)
         for _, segment in pairs(target.bar.segments) do segment:SetHeight(4) end
     end
     local overall = frame.overall
-    overall.layout = {innerWidth = innerWidth, bodySize = bodySize, embedded = false, separate = true}
+    overall.layout = {innerWidth = innerWidth, bodySize = bodySize, embedded = false, separate = true,
+        manual = ns.settings.syncTextSize == false}
     overall.frame:ClearAllPoints()
     overall.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", padding, -bodyY)
     overall.frame:SetSize(innerWidth, sectionHeight)
@@ -120,10 +163,11 @@ local function applyStyle(embedded)
     if not ns.settings.attachToTracker then applySeparateStyle(style); return end
     local headerFont = style.headerFont or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     local bodyFont = style.font or headerFont
-    local headerSize = math.max(6, math.min(32, style.headerFontSize or 12))
-    local bodySize = math.max(6, math.min(32, style.fontSize or 10))
+    local headerSize = ns.Config.GetTextSize(style.headerFontSize, 12)
+    local bodySize = ns.Config.GetTextSize(style.fontSize, 10)
     local scale = embedded and ns.settings.scale or 1
-    local zoneSize = math.max(6, math.min(32, style.zoneFontSize or bodySize))
+    local zoneSize = ns.Config.GetTextSize(style.zoneFontSize, bodySize)
+    local rowSize = math.max(zoneSize, bodySize)
     local titleFont = embedded and (style.zoneFont or bodyFont) or bodyFont
     local titleSize = embedded and zoneSize / scale or bodySize
     local textSize = bodySize / scale
@@ -138,17 +182,34 @@ local function applyStyle(embedded)
     -- Questie's header uses a 6px icon inset, independently of body margins.
     local headerLeft = 6
     local innerWidth = math.max(embedded and 1 or 80, width - left - right)
+    local countHeight, overallCountHeight = textSize + 2 / scale, textSize + 2 / scale
+    if ns.settings.syncTextSize == false then
+        for _, target in ipairs({frame, frame.overall}) do
+            target.count:SetFont(bodyFont, textSize, style.outline or "")
+            target.percent:SetFont(bodyFont, textSize, style.outline or "")
+        end
+        countHeight = manualCountHeight(frame, lastProgress, innerWidth, textSize) + 2 / scale
+        overallCountHeight = manualCountHeight(frame.overall, lastOverall, innerWidth, textSize, true) + 2 / scale
+    end
     local headerHeight = embedded and 0 or headerSize + 4
     local bodyOrigin = embedded and 0 or headerHeight + 2
-    local overallHeight = embedded and (zoneSize + 5) / scale + 4 or bodySize + 13
+    -- Manual text gets a dedicated summary count row. Its values must remain
+    -- readable even when the chosen size leaves no room beside the heading.
+    local stacked = ns.settings.syncTextSize == false
+    local overallCountY = stacked and zoneSize + 4 or 0
+    local overallBarY = stacked and overallCountY + overallCountHeight * scale
+        or math.max(rowSize + 2, overallCountHeight * scale)
+    local overallHeight = (embedded or stacked) and (overallBarY + 3) / scale + 4
+        or math.max(bodySize + 13, overallCountHeight + 11)
     local expanded = embedded or not ns.settings.collapsed
     local overallVisible = UI.showOverallSummary and expanded
     local currentVisible = UI.showCurrentSummary ~= false and expanded
     local prefix = overallVisible and (overallHeight + (currentVisible and (embedded and 4 / scale or 6) or 0)) or 0
     local zoneY = bodyOrigin + prefix
     local countY = embedded and zoneY or zoneY + bodySize + 3
-    local barY = embedded and zoneY + (zoneSize + 2) / scale or countY + bodySize + 4
+    local barY = embedded and zoneY + (rowSize + 2) / scale or countY + countHeight + 2
     frame.layout = {innerWidth = innerWidth, bodySize = textSize, embedded = embedded and true or false,
+        manual = ns.settings.syncTextSize == false,
         nativeHeading = embedded and true or false}
     local contentHeight = currentVisible and (embedded and zoneY + overallHeight or barY + 8)
         or overallVisible and bodyOrigin + overallHeight or headerHeight
@@ -184,7 +245,7 @@ local function applyStyle(embedded)
     frame.title:SetHeight(titleSize + 2 / scale)
     frame.count:ClearAllPoints()
     frame.count:SetPoint("TOPLEFT", left, -countY)
-    frame.count:SetHeight(textSize + 2 / scale)
+    frame.count:SetHeight(countHeight)
     frame.percent:ClearAllPoints()
     frame.percent:SetPoint("TOPRIGHT", -right, -countY)
     frame.percent:SetHeight(textSize + 2 / scale)
@@ -196,12 +257,15 @@ local function applyStyle(embedded)
     overall.frame:ClearAllPoints()
     overall.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -bodyOrigin)
     overall.frame:SetSize(width, overallHeight)
-    overall.layout = {innerWidth = innerWidth, bodySize = textSize, embedded = true, nativeHeading = embedded and true or false}
+    overall.layout = {innerWidth = innerWidth, bodySize = textSize, embedded = true,
+        nativeHeading = embedded and not stacked or false, stacked = stacked,
+        manual = ns.settings.syncTextSize == false}
     for _, label in ipairs({overall.title, overall.count, overall.percent}) do
         label:SetFont(bodyFont, textSize, style.outline or "")
         label:SetTextColor(textColor[1], textColor[2], textColor[3])
         label:SetHeight(textSize + 2 / scale)
     end
+    overall.count:SetHeight(overallCountHeight)
     overall.title:SetFont(titleFont, titleSize, embedded and (style.zoneOutline or style.outline or "") or style.outline or "")
     overall.title:SetTextColor(titleColor[1], titleColor[2], titleColor[3])
     overall.title:SetHeight(titleSize + 2 / scale)
@@ -209,9 +273,9 @@ local function applyStyle(embedded)
     overall.title:SetPoint("TOPLEFT", left, 0)
     overall.title:SetWidth(innerWidth)
     overall.percent:ClearAllPoints()
-    overall.percent:SetPoint("TOPRIGHT", -right, 0)
+    overall.percent:SetPoint("TOPRIGHT", -right, -overallCountY / scale)
     overall.bar:ClearAllPoints()
-    overall.bar:SetPoint("TOPLEFT", left, -(embedded and (zoneSize + 2) / scale or bodySize + 5))
+    overall.bar:SetPoint("TOPLEFT", left, -((embedded or stacked) and overallBarY / scale or overallCountHeight + 3))
     overall.bar:SetSize(innerWidth, embedded and 4 or 5)
     for _, segment in pairs(overall.bar.segments) do segment:SetHeight(embedded and 4 or 5) end
     local separate = not ns.settings.attachToTracker
@@ -281,12 +345,6 @@ local function updateAnchor(anchor, embed)
     end
 end
 
-local function hasProgress(progress)
-    return progress.status == "ready" and type(progress.percent) == "number"
-        and progress.percent >= 0 and progress.percent <= 100
-        and integer(progress.unknown) == 0 and integer(progress.total) > 0
-end
-
 local function showTooltip(owner, kind, sectionProgress)
     owner, kind = owner or frame, kind or "progress"
     tooltipKind = kind
@@ -345,29 +403,21 @@ local function updateCount(progress, ready, target)
     target.percent:SetWidth(percentWidth)
     local availableWidth = math.max(1, layout.innerWidth - percentWidth - 8)
     target.count:SetWidth(availableWidth)
-    local full, compact
-    if ready then
-        compact = string.format("%d / %d", integer(progress.completed), integer(progress.total))
-        full = layout.embedded and compact or compact .. " completed"
-    else
-        local hasCount = progress.completed ~= nil and progress.status ~= "waiting" and progress.status ~= "unavailable"
-            and progress.status ~= "calculating"
-        compact = hasCount and string.format("%d / %s", integer(progress.completed), DASH) or DASH
-        if target == frame.overall and (progress.status == "calculating" or progress.status == "waiting") then
-            compact = "Calculating..."
-        end
-        full = compact
-    end
+    local compact = summaryText(progress, target == frame.overall)
+    local manual = layout.manual == true
+    target.count:SetWordWrap(manual)
+    local full = ready and not layout.embedded and not manual and compact .. " completed" or compact
     target.count:SetText(full)
     local naturalWidth = measuredWidth(target.count)
     if naturalWidth == nil or naturalWidth > availableWidth then target.count:SetText(compact) end
     if layout.embedded then
-        local countLimit = math.max(1, layout.innerWidth - percentWidth - 17)
+        local countLimit = manual and availableWidth or math.max(1, layout.innerWidth - percentWidth - 17)
         local countWidth = math.min(availableWidth, countLimit, math.max(1, measuredWidth(target.count) or layout.bodySize * 5))
         target.count:SetWidth(countWidth)
         target.count:ClearAllPoints()
         target.count:SetPoint("TOPRIGHT", target.percent, "TOPLEFT", -8, 0)
-        target.title:SetWidth(math.max(1, layout.innerWidth - countWidth - percentWidth - 16))
+        target.title:SetWidth(layout.stacked and layout.innerWidth
+            or math.max(1, layout.innerWidth - countWidth - percentWidth - 16))
         local titleWidth = measuredWidth(target.title)
         local fits = not layout.nativeHeading or (titleWidth and naturalWidth
             and titleWidth + naturalWidth + percentWidth + 16 <= layout.innerWidth)
@@ -495,7 +545,7 @@ local function renderSection(section, progress)
     local style = ns.Adapter.GetTrackerStyle and ns.Adapter:GetTrackerStyle() or {}
     style = style or {}
     local scale = ns.settings.scale
-    local bodySize = math.max(6, math.min(32, style.fontSize or 10))
+    local bodySize = ns.Config.GetTextSize(style.fontSize, 10)
     local path = style.font or style.headerFont or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     -- Native header rows retain their draw-time widths; earlier rows can be
     -- narrower than the final tracker. Our bars share the live content width.
@@ -504,30 +554,46 @@ local function renderSection(section, progress)
         contentWidth = style.width - (style.leftInset or 14) - (style.rightInset or 30)
     end
     local width = math.max(1, contentWidth or line:GetWidth())
+    view.count:SetFont(path, bodySize / scale, style.outline or "")
+    view.count:SetText(sectionCount(progress))
+    local countWidth = measuredWidth(view.count) or bodySize * 8 / scale
+    local headingWidth = line.label and measuredWidth(line.label) or width
+    local fits = (headingWidth or width) + countWidth * scale + 12 <= width
     local labelHeight = line.label and line.label.GetHeight and line.label:GetHeight() or bodySize + 2
-    local extra = 2 + 4 * scale + 3
+    local stacked = ns.settings.syncTextSize == false and not fits
+    local countTop = stacked and labelHeight + 2 or 0
+    local countHeight = bodySize + 2
+    view.count:SetWordWrap(stacked)
+    if stacked then
+        view.count:SetWidth(width / scale)
+        view.count:SetHeight(0)
+        countHeight = math.max(bodySize, view.count:GetStringHeight() * scale) + 2
+    end
+    -- Our counts can be taller than Questie's untouched heading. Reserve that
+    -- difference before placing the bar so a large manual/objective font cannot
+    -- cover the next quest row, including when the native section is collapsed.
+    local rowHeight = math.max(labelHeight, countTop + countHeight)
+    local textExtra = rowHeight - labelHeight
+    local extra = textExtra + 2 + 4 * scale + 3
     view.frame:SetScale(scale)
     view.frame:SetParent(line)
     view.frame:ClearAllPoints()
     view.frame:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
     view.frame:SetSize(width / scale, (labelHeight + extra) / scale)
-    view.count:SetFont(path, bodySize / scale, style.outline or "")
     local color = style.textColor or {1, 1, 1}
     view.count:SetTextColor(color[1], color[2], color[3])
     view.count:ClearAllPoints()
-    view.count:SetPoint("TOPRIGHT", view.frame, "TOPRIGHT", 0, 0)
-    view.count:SetHeight((labelHeight + 2) / scale)
+    view.count:SetPoint("TOPRIGHT", view.frame, "TOPRIGHT", 0, -countTop / scale)
+    view.count:SetHeight((stacked and countHeight or rowHeight + 2) / scale)
     view.bar:ClearAllPoints()
-    view.bar:SetPoint("TOPLEFT", view.frame, "TOPLEFT", 0, -(labelHeight + 2) / scale)
+    view.bar:SetPoint("TOPLEFT", view.frame, "TOPLEFT", 0, -(rowHeight + 2) / scale)
     view.bar:SetSize(width / scale, 4)
     for _, segment in pairs(view.bar.segments) do segment:SetHeight(4) end
     updateSectionValues(view, progress)
-    local countWidth = measuredWidth(view.count) or bodySize * 8 / scale
-    view.count:SetWidth(countWidth)
-    local headingWidth = line.label and measuredWidth(line.label) or width
-    view.count:SetShown((headingWidth or width) + countWidth * scale + 12 <= width)
+    view.count:SetWidth(math.min(countWidth, width / scale))
+    view.count:SetShown(fits or stacked)
     view.bar:SetShown(not section.collapsed)
-    return view.frame, section.collapsed and 0 or extra
+    return view.frame, section.collapsed and textExtra or extra
 end
 
 function UI:Create()

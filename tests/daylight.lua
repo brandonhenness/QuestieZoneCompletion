@@ -23,11 +23,16 @@ return function(test, equal)
             function f:SetAllPoints() end
             function f:SetFont(...) self.font = {...} end
             function f:GetFont() return unpack(self.font or {"Native.ttf", 12, ""}) end
+            function f:SetWordWrap(value) self.wordWrap = value end
             function f:SetJustifyH() end
             function f:SetTextColor(...) self.color = {...} end
             function f:SetText(value) self.text = value end
             function f:GetStringWidth() return #(self.text or "") * ((self.font and self.font[2]) or 10) / 2 end
             function f:GetUnboundedStringWidth() return self:GetStringWidth() end
+            function f:GetStringHeight()
+                local lines = self.wordWrap and math.max(1, math.ceil(self:GetStringWidth() / self.width)) or 1
+                return (((self.font and self.font[2]) or 10) + 3) * lines
+            end
             function f:SetColorTexture(...) self.color = {...} end
             function f:CreateFontString() return object(self) end
             function f:CreateTexture() return object(self) end
@@ -48,8 +53,10 @@ return function(test, equal)
         _G.GameTooltip = object()
         _G.C_Timer = {After = function(delay, fn) env.timers[#env.timers + 1] = {delay = delay, fn = fn} end}
         local ns = {settings = {visible = true, attachToTracker = true, trackerPlacement = "embedded",
-            showOverall = false, hideComplete = false, sectionScope = "all", progressMode = "available", scale = 1}}
+            showOverall = false, hideComplete = false, sectionScope = "all", progressMode = "available", scale = 1,
+            syncTextSize = true, textSize = 12}}
         for key, value in pairs(settings or {}) do ns.settings[key] = value end
+        assert(loadfile("Config.lua"))("QuestieZoneCompletion", ns)
         function ns:RequestRefresh(value) env.requests = env.requests + 1; env.requestValue = value end
         function ns:RequestLayoutRefresh() env.repaints = env.repaints + 1 end
         function ns:Print(message) env.message = message end
@@ -72,7 +79,7 @@ return function(test, equal)
         tracker.holder, tracker.view, tracker.content = object(), object(), object()
         tracker.holder.native, tracker.view.native, tracker.content.native = true, true, true
         tracker.Wanted = function() return env.selected end
-        tracker.Look = function() return {width = env.width or 240, s = {zone = 12, objective = 10}} end
+        tracker.Look = function() return {width = env.width or 240, s = env.sizes or {zone = 12, objective = 10}} end
         tracker.Queue = function(a, b) env.queues = env.queues + 1; env.queueArgs = {a, b} end
         tracker.Measure = function(text, size, width)
             if env.measure then return env.measure(text, size, width) end
@@ -141,7 +148,7 @@ return function(test, equal)
         function env:draw()
             local snap = {groups = self.groups}
             tracker.lastSnap = snap
-            local blocks, height, third = native.Layout.Build(snap, {width = self.width or 240, sizes = {zone = 12, objective = 10}},
+            local blocks, height, third = native.Layout.Build(snap, {width = self.width or 240, sizes = self.sizes or {zone = 12, objective = 10}},
                 tracker.Measure)
             local present = {}
             for _, b in ipairs(blocks) do
@@ -650,6 +657,159 @@ return function(test, equal)
         end)
     end)
 
+    for _, placement in ipairs({"embedded", "above"}) do
+        test("Daylight " .. placement .. " synced text follows native changes and retains manual size", function()
+            withDaylight(function(i, e, ns)
+                ns.settings.textSize = 25
+                e:render(progress(17), {[17] = progress(17)}, progress(0))
+                e:draw()
+                local zone = placement == "above" and i.aboveViews[2] or e:view("zone:The Barrens")
+                local overall = placement == "above" and i.aboveViews[1] or e:view("section:quests")
+                equal(zone.count.font[2], 10)
+                equal(overall.title.font[2], 12)
+                e.sizes = {zone = 22, objective = 18}
+                e.events.SettingChanged("Quests")
+                e:flush()
+                local queued = e.queues
+                e:render(progress(17), {[17] = progress(17)}, progress(0))
+                equal(e.queues, queued + 1)
+                e:draw()
+                equal(zone.count.font[2], 18)
+                equal(overall.title.font[2], 22)
+                if placement == "embedded" then
+                    equal(e.blocks[1].qzc.titleSize, 22)
+                    equal(e.blocks[2].qzc.bodySize, 18)
+                end
+                equal(ns.settings.textSize, 25)
+                equal(e.nativeWrites, 0)
+            end, {showOverall = true, trackerPlacement = placement})
+        end)
+    end
+
+    test("Daylight manual size and sync changes invalidate layouts without a quest update", function()
+        withDaylight(function(i, e, ns)
+            e:render(progress(17), {[17] = progress(17)}, progress(0))
+            e:draw()
+            local zone = e:view("zone:The Barrens")
+            local queued = e.queues
+            ns.settings.syncTextSize, ns.settings.textSize = false, 20
+            e:render(progress(17), {[17] = progress(17)}, progress(0))
+            equal(e.queues, queued + 1)
+            e:draw()
+            equal(zone.count.font[2], 20)
+            equal(e.blocks[2].qzc.bodySize, 20)
+            e.sizes = {zone = 16, objective = 18}
+            e:draw()
+            equal(zone.count.font[2], 20, "native size must not override manual preference")
+            queued = e.queues
+            ns.settings.textSize = 27
+            e:render(progress(17), {[17] = progress(17)}, progress(0))
+            equal(e.queues, queued + 1)
+            e:draw()
+            equal(zone.count.font[2], 27)
+            ns.settings.syncTextSize = true
+            e:render(progress(17), {[17] = progress(17)}, progress(0))
+            e:draw()
+            equal(zone.count.font[2], 18)
+            ns.settings.syncTextSize = false
+            e:render(progress(17), {[17] = progress(17)}, progress(0))
+            e:draw()
+            equal(zone.count.font[2], 27)
+            equal(ns.settings.textSize, 27)
+            equal(e.nativeWrites, 0)
+        end, {showOverall = true})
+    end)
+
+    for _, placement in ipairs({"embedded", "above"}) do
+        test("Daylight " .. placement .. " large manual counts stay visible on their own reserved row", function()
+            for _, size in ipairs({24, 32}) do
+                for _, scale in ipairs({0.6, 1, 1.8}) do
+                    withDaylight(function(i, e)
+                        e.width = 240
+                        DaylightUI.Style = {DressText = function(label, nominal)
+                            label:SetFont("LargeManual.ttf", nominal * 1.5, "OUTLINE")
+                        end}
+                        e.measure = function(text, nominal, width)
+                            return (nominal * 1.5 + 3)
+                                * math.max(1, math.ceil(#text * nominal * 1.5 * 0.5 / width))
+                        end
+                        e:render(progress(17), {[17] = progress(17)}, progress(0))
+                        e:draw()
+                        local views
+                        if placement == "above" then
+                            views = i.aboveViews
+                            equal(e.height, 134, "above fallback must not resize native rows")
+                        else
+                            views = {e:view("zone:The Barrens"), e:view("section:quests")}
+                            equal(e.blocks[1].qzc.countBelow, true)
+                            equal(e.blocks[2].qzc.countBelow, true)
+                            equal(2 - views[1].count.point[5] * scale > 20, true, "count must start below the native heading")
+                        end
+                        for _, view in ipairs(views) do
+                            equal(view.count.shown, true)
+                            equal(view.count.text, "2 / 10  20%")
+                            equal(view.count.font[2], size * 1.5)
+                            equal(view.count.wordWrap, true)
+                            equal(view.count.height >= view.count:GetStringHeight() - 0.001, true, "reserve every count line")
+                            equal(-view.bar.point[5] >= -view.count.point[5] + view.count:GetStringHeight() - 0.001,
+                                true, "wrapped text must finish above the bar")
+                            equal(math.abs(view.count.width * scale - (placement == "above" and 240 or 204)) < 0.001,
+                                true, "bound count width to tracker content")
+                        end
+                        equal(e.rows["zone:The Barrens"].label:GetFont(), "Native.ttf")
+                        equal(e.nativeWrites, 0)
+                    end, {trackerPlacement = placement, showOverall = true, syncTextSize = false, textSize = size, scale = scale})
+                end
+            end
+        end)
+    end
+
+    for _, scale in ipairs({0.6, 1, 1.8}) do
+        for _, placement in ipairs({"embedded", "above"}) do
+            test("Daylight " .. placement .. " manual text at scale " .. scale .. " is measured and globally scaled once", function()
+                withDaylight(function(i, e)
+                    e.width = 1200 -- Keep these scale-only assertions in the inline layout.
+                    e.native.MEDIA = {font = "quests.font"}
+                    DaylightUI.Style = {DressText = function(label, size, opts)
+                        label.slot = opts and opts.slot
+                        label:SetFont("ManualDaylight.ttf", size * 1.5, "THICKOUTLINE")
+                    end}
+                    local measured = {}
+                    e.measure = function(text, size, width)
+                        measured[#measured + 1] = size
+                        return (size * 1.5 + 3) * math.max(1, math.ceil(#text * size * 1.5 * 0.5 / width))
+                    end
+                    e:render(progress(17), {[17] = progress(17)}, progress(0))
+                    e:draw()
+                    local zone, overall
+                    if placement == "above" then
+                        overall, zone = i.aboveViews[1], i.aboveViews[2]
+                        equal(math.abs(i.above.height - 2 * 46 * scale) < 0.001, true)
+                        equal(e.height, 134, "above text must not reserve native rows")
+                    else
+                        zone, overall = e:view("zone:The Barrens"), e:view("section:quests")
+                        equal(math.abs(e.blocks[1].qzc.extraHeight - 46 * scale) < 0.001, true)
+                        local barTop = 2 - zone.bar.point[5] * scale
+                        equal(barTop >= 2 + 39 * scale - 0.001, true, "large count must clear bar")
+                        equal(barTop >= 20 - 0.001, true, "native heading must clear bar")
+                        equal(math.abs(e.blocks[2].h - barTop - 7 * scale) < 0.001, true)
+                    end
+                    for _, view in ipairs({zone, overall}) do
+                        equal(view.count.font[2], 36)
+                        equal(view.count.font[1], "ManualDaylight.ttf")
+                        equal(view.count.font[3], "THICKOUTLINE")
+                        equal(view.count.slot, "quests.font")
+                        equal(math.abs(view.count.font[2] * view.frame:GetScale() - 36 * scale) < 0.001, true)
+                        equal(view.count.height >= 39 - 0.001, true)
+                    end
+                    for _, size in ipairs(measured) do equal(size, 24, "native measure receives nominal font size") end
+                    equal(e.rows["zone:The Barrens"].label:GetFont(), "Native.ttf")
+                    equal(e.nativeWrites, 0)
+                end, {trackerPlacement = placement, showOverall = true, scale = scale, syncTextSize = false, textSize = 24})
+            end)
+        end
+    end
+
     test("Daylight scale reserves wrapped summary and tall counts with doubled native font size", function()
         withDaylight(function(i, e)
             DaylightUI.Style = {DressText = function(label, size) label:SetFont("Large.ttf", size * 2, "OUTLINE") end}
@@ -698,7 +858,7 @@ return function(test, equal)
     end)
 
     for _, mode in ipairs({"combat", "drag"}) do
-        test("Daylight " .. mode .. " freezes inside scale even during full native paints", function()
+        test("Daylight " .. mode .. " freezes inside scale and text size during full native paints", function()
             withDaylight(function(i, e, ns)
                 e:render(progress(17), {[17] = progress(17)}, progress(0))
                 e:draw()
@@ -706,6 +866,7 @@ return function(test, equal)
                 local oldWidth, oldHeight = zone.frame.width, overall.frame.height
                 if mode == "combat" then e.combat = true else e.native.Tracker.zoneDrag = {} end
                 ns.settings.scale = 1.8
+                ns.settings.syncTextSize, ns.settings.textSize = false, 24
                 e:render(progress(17, 3), {[17] = progress(17, 3)}, progress(0, 3))
                 e.inPlace = false
                 e:draw()
@@ -714,27 +875,42 @@ return function(test, equal)
                 equal(zone.frame.width, oldWidth)
                 equal(overall.frame.height, oldHeight)
                 equal(e.blocks[1].qzc.scale, 1)
+                equal(e.blocks[1].qzc.bodySize, 10)
+                equal(e.blocks[1].qzc.countBelow, false)
                 equal(e.blocks[1].qzc.extraHeight, 22)
+                equal(zone.count.font[2], 10)
+                equal(overall.title.font[2], 12)
+                equal(zone.count.point[5], 0)
                 equal(zone.count.text, "3 / 10  30%")
                 e.combat, e.native.Tracker.zoneDrag = false, nil
                 e:draw()
                 equal(zone.frame:GetScale(), 1.8)
                 equal(overall.frame:GetScale(), 1.8)
                 equal(e.blocks[1].qzc.scale, 1.8)
+                equal(e.blocks[1].qzc.bodySize, 24)
+                equal(e.blocks[1].qzc.countBelow, true)
+                equal(e.blocks[2].qzc.countBelow, true)
+                equal(zone.count.font[2], 24)
+                equal(overall.title.font[2], 24)
+                equal(zone.count.point[5] < 0, true)
+                equal(zone.count.shown, true)
                 equal(e.nativeWrites, 0)
             end, {showOverall = true})
         end)
 
-        test("Daylight " .. mode .. " freezes above scale and applies it after native settles", function()
+        test("Daylight " .. mode .. " freezes above scale and text size until native settles", function()
             withDaylight(function(i, e, ns)
                 e:render(progress(17), {[17] = progress(17)}, progress(0))
                 e:draw()
                 local oldHeight = i.above.height
                 if mode == "combat" then e.combat = true else e.native.Tracker.zoneDrag = {} end
                 ns.settings.scale = 1.8
+                ns.settings.syncTextSize, ns.settings.textSize = false, 24
                 e:render(progress(17, 3), {[17] = progress(17, 3)}, progress(0, 3))
                 e:draw()
                 equal(i.aboveViews[1].frame:GetScale(), 1)
+                equal(i.aboveViews[1].count.font[2], 10)
+                equal(i.aboveViews[1].count.point[5], 0)
                 equal(i.above.height, oldHeight)
                 equal(i.aboveViews[1].count.text, "3 / 10  30%")
                 e.combat, e.native.Tracker.zoneDrag = false, nil
@@ -745,7 +921,10 @@ return function(test, equal)
                 equal(e.repaints, repaints + 1)
                 e:render(progress(17, 3), {[17] = progress(17, 3)}, progress(0, 3))
                 equal(i.aboveViews[1].frame:GetScale(), 1.8)
-                equal(math.abs(i.above.height - 79.2) < 0.001, true)
+                equal(i.aboveViews[1].count.font[2], 24)
+                equal(i.aboveViews[1].count.point[5] < 0, true)
+                equal(i.aboveViews[1].count.shown, true)
+                equal(math.abs(i.above.height - 230.4) < 0.001, true)
                 equal(e.nativeWrites, 0)
             end, {trackerPlacement = "above", showOverall = true})
         end)

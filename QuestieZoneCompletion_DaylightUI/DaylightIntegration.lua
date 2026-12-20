@@ -31,6 +31,13 @@ local function widgetScale()
     return math.max(0.6, math.min(1.8, value))
 end
 
+local function textSizes(sizes)
+    sizes = type(sizes) == "table" and sizes or {}
+    local title = ns.Config.GetTextSize(number(sizes.zone) > 0 and sizes.zone or nil, 12)
+    local body = ns.Config.GetTextSize(number(sizes.objective) > 0 and sizes.objective or nil, title)
+    return title, body
+end
+
 local function ready(p)
     return type(p) == "table" and p.status == "ready" and not secret(p.percent) and type(p.percent) == "number"
         and p.percent >= 0 and p.percent <= 100 and number(p.total) > 0 and number(p.unknown) == 0
@@ -258,11 +265,39 @@ local function dress(label, size, source)
     end
 end
 
-local function paintView(view, p, look, width, height, title, scale, zoneRow)
+local function textWidth(text, size)
+    if not Integration.ruler then
+        local frame = CreateFrame("Frame", nil, UIParent)
+        frame:Hide()
+        Integration.ruler = frame:CreateFontString(nil, "OVERLAY")
+    end
+    local ruler = Integration.ruler
+    dress(ruler, size)
+    ruler:SetText(text)
+    return labelWidth(ruler) or math.huge
+end
+
+local function countBelow(title, size, body, width, count, scale, nativeHeading)
+    if ns.settings.syncTextSize ~= false then return false end
+    local titleWidth = textWidth(title, size) * (nativeHeading and 1 or scale)
+    return titleWidth + textWidth(count, body) * scale + 10 > width
+end
+
+local function summaryLayout(title, size, body, width, measure, count, scale)
+    local data = {titleSize = size, bodySize = body, scale = scale}
+    data.countBelow = countBelow(title, size, body, width, count, scale)
+    if data.countBelow then
+        data.countTop = (measuredHeight(size, width / scale, measure, title) + 3) * scale
+        data.extraHeight = data.countTop + (measuredHeight(body, width / scale, measure, count) + 7) * scale
+    else
+        data.extraHeight = summaryHeight(size, width, measure, title, scale, body, count)
+    end
+    return data
+end
+
+local function paintView(view, p, width, height, title, scale, zoneRow, textStyle)
     local api = Integration.api
-    local sizes = look and look.s or {}
-    local size = math.max(8, number(sizes.zone) > 0 and sizes.zone or 12)
-    local body = math.max(8, number(sizes.objective) > 0 and sizes.objective or size)
+    local size, body = textStyle.titleSize, textStyle.bodySize
     local palette = api.Colors and api.Colors() or {}
     local color = palette.LABEL or {0.75, 0.75, 0.75}
     local textColor = palette.VALUE or palette.TEXT or {0.9, 0.9, 0.9}
@@ -279,18 +314,20 @@ local function paintView(view, p, look, width, height, title, scale, zoneRow)
     local text = countText(p)
     view.count:SetText(text)
     view.count:ClearAllPoints()
-    view.count:SetPoint("TOPRIGHT", view.frame, "TOPRIGHT", 0, 0)
+    local countTop = (textStyle.countTop or 0) / scale
+    view.count:SetPoint("TOPRIGHT", view.frame, "TOPRIGHT", 0, -countTop)
     view.count:SetWidth(ownWidth)
-    view.count:SetHeight(math.max(1, ownHeight - 7))
+    view.count:SetHeight(math.max(1, ownHeight - 7 - countTop))
+    if view.count.SetWordWrap then view.count:SetWordWrap(textStyle.countBelow == true) end
     view.title:ClearAllPoints()
     view.title:SetPoint("TOPLEFT", view.frame, "TOPLEFT", 0, 0)
-    view.title:SetHeight(math.max(1, ownHeight - 7))
+    view.title:SetHeight(math.max(1, textStyle.countBelow and countTop - 3 or ownHeight - 7))
     local countWidth = labelWidth(view.count) or body * #text * 0.6
     local titleWidth = zoneRow and labelWidth(zoneRow.label) or labelWidth(view.title)
     local fits = type(titleWidth) == "number" and (zoneRow and titleWidth or titleWidth * scale) + countWidth * scale + 10 <= width
-    view.count:SetShown(fits)
+    view.count:SetShown(textStyle.countBelow or fits)
     view.title:SetShown(not zoneRow)
-    view.title:SetWidth(math.max(1, fits and ownWidth - countWidth - 10 / scale or ownWidth))
+    view.title:SetWidth(math.max(1, not textStyle.countBelow and fits and ownWidth - countWidth - 10 / scale or ownWidth))
     view.bar:ClearAllPoints()
     view.bar:SetPoint("TOPLEFT", view.frame, "TOPLEFT", 0, -(ownHeight - 7))
     view.bar:SetSize(ownWidth, 4)
@@ -330,11 +367,11 @@ function Integration:Paint(row, block, look, options)
     view.frame:ClearAllPoints()
     if view.overall then
         view.frame:SetPoint("TOPLEFT", row, "TOPLEFT", left / scale, -data.baseHeight / scale)
-        paintView(view, p, look, width, data.extraHeight, "Overall progress", scale)
+        paintView(view, p, width, data.extraHeight, "Overall progress", scale, nil, data)
     else
         local top = number(self.native.Layout.ZONE_TOP)
         view.frame:SetPoint("TOPLEFT", row, "TOPLEFT", left / scale, -top / scale)
-        paintView(view, p, look, width, data.baseHeight + data.extraHeight - top, "", scale, row)
+        paintView(view, p, width, data.baseHeight + data.extraHeight - top, "", scale, row, data)
         -- Avoid covering the native zone drag/fold hit target with our child.
         view.frame:EnableMouse(false)
         view.bar:EnableMouse(true)
@@ -351,7 +388,9 @@ function Integration:Build(original, snap, options, measure)
     local scale = widgetScale()
     local sizes = options and options.sizes or {}
     local width = math.max(1, (options and number(options.width) or 240) - number(self.native.Layout.TITLE_X) - 18)
-    local body = math.max(8, number(sizes.objective or sizes.zone or 12))
+    -- Measure and paint the same nominal sizes. Both native Measure and
+    -- DressText apply DaylightUI's global text scale themselves.
+    local title, body = textSizes(sizes)
     local extra, reservations = 0, {}
     for _, block in ipairs(blocks) do
         local data
@@ -359,10 +398,8 @@ function Integration:Build(original, snap, options, measure)
             data = self.reservations[block.key]
         elseif enabled and block.kind == "header" and block.key == "section:quests" and not block.folded and ns.settings.showOverall
             and not hidden(self.overall or {}) then
-            local size = options and options.sizes and options.sizes.zone or 12
-            size = math.max(8, number(size))
-            data = {kind = "overall", scale = scale, extraHeight = summaryHeight(size, width, measure, nil, scale,
-                body, countText(self.overall))}
+            data = summaryLayout("Overall progress", title, body, width, measure, countText(self.overall), scale)
+            data.kind = "overall"
         elseif enabled and block.kind == "zone" and not block.folded then
             local section = self.byName[block.label]
             local id = section and section.groupId
@@ -372,7 +409,16 @@ function Integration:Build(original, snap, options, measure)
                     local top = number(self.native.Layout.ZONE_TOP)
                     local countHeight = measuredHeight(body, width / scale, measure, countText(progress)) * scale
                     local barTop = math.max(block.h, top + countHeight)
-                    data = {kind = "zone", groupId = id, scale = scale, extraHeight = barTop - block.h + 7 * scale}
+                    data = {kind = "zone", groupId = id, scale = scale, titleSize = title, bodySize = body,
+                        extraHeight = barTop - block.h + 7 * scale}
+                    local nativeSize = number(sizes.zone) > 0 and sizes.zone or 12
+                    local style = _G.DaylightUI and _G.DaylightUI.Style
+                    local heading = style and type(style.Upper) == "function" and style.Upper(block.label) or block.label
+                    if countBelow(heading, nativeSize, body, width, countText(progress), scale, true) then
+                        data.countBelow = true
+                        data.countTop = block.h - top + 3 * scale
+                        data.extraHeight = countHeight + 10 * scale
+                    end
                 elseif not progress and not self.missing[id] then
                     self.missing[id] = true
                     requestData()
@@ -385,10 +431,14 @@ function Integration:Build(original, snap, options, measure)
             -- never put a frame or cyclic state into DaylightUI's layout data.
             local p = data.kind == "overall" and self.overall or self.progressByGroup[data.groupId]
             block.qzc = {kind = data.kind, groupId = data.groupId, baseHeight = block.h,
-                extraHeight = data.extraHeight, scale = data.scale or 1, values = signature(p)}
+                extraHeight = data.extraHeight, scale = data.scale or 1,
+                titleSize = data.titleSize, bodySize = data.bodySize,
+                countBelow = data.countBelow, countTop = data.countTop, values = signature(p)}
             block.h = block.h + data.extraHeight
             extra = extra + data.extraHeight
-            reservations[block.key] = {kind = data.kind, groupId = data.groupId, scale = data.scale or 1, extraHeight = data.extraHeight}
+            reservations[block.key] = {kind = data.kind, groupId = data.groupId, scale = data.scale or 1,
+                titleSize = data.titleSize, bodySize = data.bodySize, countBelow = data.countBelow,
+                countTop = data.countTop, extraHeight = data.extraHeight}
         end
     end
     if not frozen then self.reservations = reservations end
@@ -475,10 +525,11 @@ function Integration:RenderAbove()
     if not self.above then self.above = CreateFrame("Frame", nil, tracker.holder); self.aboveViews = {} end
     local look = tracker.Look and tracker.Look() or {width = 240, s = {zone = 12, objective = 11}}
     local width, rowHeight, scale = math.max(1, number(look.width)), 0, widgetScale()
+    local titleSize, bodySize = textSizes(look.s)
     for _, entry in ipairs(list) do
-        rowHeight = math.max(rowHeight, summaryHeight(look.s.zone or 12, width, tracker.Measure,
-            entry.overall and "Overall progress" or entry.p.zoneName or "Current zone", scale,
-            look.s.objective or look.s.zone or 12, countText(entry.p)))
+        entry.textStyle = summaryLayout(entry.overall and "Overall progress" or entry.p.zoneName or "Current zone",
+            titleSize, bodySize, width, tracker.Measure, countText(entry.p), scale)
+        rowHeight = math.max(rowHeight, entry.textStyle.extraHeight)
     end
     self.above:ClearAllPoints()
     self.above:SetPoint("BOTTOMLEFT", tracker.view, "TOPLEFT", 0, 4)
@@ -489,7 +540,8 @@ function Integration:RenderAbove()
         view.overall = entry.overall
         view.frame:ClearAllPoints()
         view.frame:SetPoint("TOPLEFT", self.above, "TOPLEFT", 0, -(index - 1) * rowHeight / scale)
-        paintView(view, entry.p, look, width, rowHeight, entry.overall and "Overall progress" or entry.p.zoneName or "Current zone", scale)
+        paintView(view, entry.p, width, rowHeight,
+            entry.overall and "Overall progress" or entry.p.zoneName or "Current zone", scale, nil, entry.textStyle)
     end
     for index = #list + 1, #self.aboveViews do self.aboveViews[index].frame:Hide() end
     self.above:Show()
@@ -508,6 +560,8 @@ function Integration:Render(current, sections, overall)
     local key = {"active=" .. tostring(active), "placement=" .. tostring(self.placement),
         "scope=" .. tostring(ns.settings and ns.settings.sectionScope), "hideComplete=" .. tostring(ns.settings and ns.settings.hideComplete),
         "showOverall=" .. tostring(ns.settings and ns.settings.showOverall), "scale=" .. tostring(widgetScale()),
+        "syncTextSize=" .. tostring(ns.settings and ns.settings.syncTextSize ~= false),
+        "textSize=" .. tostring(ns.Config.GetTextSize(nil, 12)),
         "current=" .. signature(current), "overall=" .. signature(self.overall)}
     local groupKeys = {}
     for id, p in pairs(self.progressByGroup) do groupKeys[#groupKeys + 1] = tostring(id) .. ":" .. signature(p) end
