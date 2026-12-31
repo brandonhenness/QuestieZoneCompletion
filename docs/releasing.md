@@ -5,6 +5,26 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
+## v0.2.1-beta release record
+
+On **2026-12-31** (Pacific time), [commit 4406149](https://github.com/brandonhenness/QuestieZoneCompletion/commit/440614997d4edaa2bb8f30131ea5c5cd115d0cf5)
+switched Quest Chain to the installed QuestieDB. [Local validation](testing.md#questiedb-backed-chains)
+passed 446 Lua tests and 26 Python tests. Both faction simulations covered
+all 6,182 named quests in QuestieDB 1.1.20. [CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/52945701374),
+[main CI](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/52946093491)
+and [tagged publishing](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/52946203058) passed.
+
+The [GitHub prerelease](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.1-beta)
+and [CurseForge beta](https://www.curseforge.com/wow/addons/questie-zone-completion/files/10765182)
+target Forever 1.60.1. Both downloaded ZIPs and the upload receipt agree on
+SHA-256 `b48145d7a0a33bb47777f36876010e62bf761830d572865647dc87de8fd2be29`.
+All 27 files matched the tagged source and installed addon folders after
+line-ending normalization. Both installed manifests were backed up before updating.
+
+The [public project page](https://www.curseforge.com/wow/addons/questie-zone-completion)
+displayed the revised QuestieDB and **Possible rewards** guidance. The author
+portal showed file 10765182 as **Under Review** at the time of verification.
+
 ## v0.2.0-beta.17 release record
 
 On **2026-12-30** (Pacific time), [commit c54fc76](https://github.com/brandonhenness/QuestieZoneCompletion/commit/c54fc767ed7dec3cc3e5e757a6bbaff07c6984b2)

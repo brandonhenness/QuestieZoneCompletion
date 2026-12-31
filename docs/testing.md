@@ -2,6 +2,9 @@
 
 ## QuestieDB-backed chains
 
+On 2026-12-31, **446 Lua tests** and **26 Python tests** passed for
+**v0.2.1-beta**. Lua 5.1 compiled all 48 project, test and tool files.
+
 From a QuestieDB checkout containing its Lua 5.1 emulator, set `QZC` to this repository and `DB` to the installed Forever QuestieDB addon directory. Run both faction checks after changing the database reader.
 
 ```sh
