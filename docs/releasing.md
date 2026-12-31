@@ -5,6 +5,27 @@ with both release gates enabled and `CF_API_TOKEN` stored as an Actions secret.
 The first-release record below preserves the observations from 2026-11-19,
 including that upload's then-pending moderation status.
 
+## v0.2.0-beta.17 release record
+
+On **2026-12-30** (Pacific time), [commit c54fc76](https://github.com/brandonhenness/QuestieZoneCompletion/commit/c54fc767ed7dec3cc3e5e757a6bbaff07c6984b2)
+added Quest Chain, quest browsing and DaylightUI Journal support.
+[Local validation](testing.md#quest-chain-in-beta17) passed 432 Lua tests and 25
+Python tests. [CurseForge preflight](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/52922463251),
+[main CI](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/52922718562)
+and [tagged publishing](https://github.com/brandonhenness/QuestieZoneCompletion/actions/runs/52922807715) passed.
+
+The [GitHub prerelease](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.17)
+and [approved CurseForge beta](https://www.curseforge.com/wow/addons/questie-zone-completion/files/10762126)
+target Forever 1.60.1. Both downloads, the checksum and the upload receipt
+agree on SHA-256 `c9bfd30ad15236b4035e4af8ef124459d8061593a689cd2fb3b814d23dc09d20`.
+All 23 files matched the tagged source and installed addon after line-ending
+normalization. Both installed manifests were backed up before updating.
+
+The public project page displayed the [updated description](curseforge-description.md)
+and the following summary after saving through the author portal.
+
+> Track zone completion in Questie's tracker and explore quest chains, prerequisites, rewards and pickup locations beside your quest log.
+
 ## v0.2.0-beta.16 release record
 
 The **2026-12-20** release adds tracker-synced and independent text sizes
