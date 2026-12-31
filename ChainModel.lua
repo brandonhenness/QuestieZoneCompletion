@@ -11,8 +11,8 @@ local DB, ITEMS, NEXT, LEAD = data.DB, data.Items, data.Next, data.LeadIn
 
 -- DB row layout
 local NAME, LEVEL, MINLEVEL, SIDE, REQ, REQANY, GIVER, ZONE, X, Y, FINISH, CLASSES, RACES,
-      BEST, OBJECTIVE, XP, MONEY, CHOICE, GIVEN, FX, FY, FZONE =
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+      BEST, OBJECTIVE, XP, MONEY, CHOICE, GIVEN, FX, FY, FZONE, POSSIBLE =
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
 -- ITEMS row layout
 local I_NAME, I_QUALITY, I_SHORT, I_KIND, I_SUB, I_SLOT, I_ARMOR, I_DPS, I_STATS, I_CLASSES, I_REQ =
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
@@ -21,7 +21,7 @@ M.K = {
     NAME = NAME, LEVEL = LEVEL, MINLEVEL = MINLEVEL, SIDE = SIDE, REQ = REQ, REQANY = REQANY,
     GIVER = GIVER, ZONE = ZONE, X = X, Y = Y, FINISH = FINISH, CLASSES = CLASSES, RACES = RACES,
     BEST = BEST, OBJECTIVE = OBJECTIVE, XP = XP, MONEY = MONEY, CHOICE = CHOICE, GIVEN = GIVEN,
-    FX = FX, FY = FY, FZONE = FZONE,
+    FX = FX, FY = FY, FZONE = FZONE, POSSIBLE = POSSIBLE,
     I_NAME = I_NAME, I_QUALITY = I_QUALITY, I_SHORT = I_SHORT, I_KIND = I_KIND, I_SUB = I_SUB,
     I_SLOT = I_SLOT, I_ARMOR = I_ARMOR, I_DPS = I_DPS, I_STATS = I_STATS, I_CLASSES = I_CLASSES,
     I_REQ = I_REQ,
@@ -35,14 +35,7 @@ local function hasFlag(mask, flag)
     return flag and math.floor(mask / flag) % 2 == 1
 end
 
--- Lead-in quests reversed: lead-in id -> chain roots it sends you to.
-local LEADS_TO = {}
-for root, ins in pairs(LEAD) do
-    for _, a in ipairs(ins) do
-        LEADS_TO[a] = LEADS_TO[a] or {}
-        table.insert(LEADS_TO[a], root)
-    end
-end
+local LEADS_TO = data.LeadsTo
 
 ---------------------------------------------------------------- game state
 
@@ -131,11 +124,24 @@ local function usable(id)
     return true
 end
 
+-- Questie accepts completed exclusive alternatives for group prerequisites.
+-- A negative source ID means only that exact quest qualifies.
+local function groupDone(id, p)
+    if isDone(p) then return p end
+    local r, previous = data.Reqs[id], data.Reqs[p]
+    if r and r.exact and r.exact[p] then return end
+    if previous and previous.excl then
+        for _, alt in ipairs(previous.excl) do
+            if isDone(alt) then return alt end
+        end
+    end
+end
+
 local function prereqsDone(id)
     local q = DB[id]
     if q[REQ] then
         for _, p in ipairs(q[REQ]) do
-            if not isDone(p) then return false end
+            if not groupDone(id, p) then return false end
         end
     end
     if q[REQANY] then
@@ -153,7 +159,7 @@ local function missingText(id, inLog)
     local function name(p) return DB[p] and DB[p][NAME] or ("quest " .. p) end
     local inferred = data.Reqs[id] and data.Reqs[id].inferred
     for _, p in ipairs(q[REQ] or {}) do
-        if not isDone(p) then
+        if not groupDone(id, p) then
             local turnIn = inLog[p] and inLog[p].complete and "turn in " or ""
             parts[#parts + 1] = turnIn .. name(p) .. (p == inferred and " (likely)" or "")
         end
@@ -164,12 +170,16 @@ local function missingText(id, inLog)
             if isDone(p) then anyDone = true end
             names[#names + 1] = name(p)
         end
-        if not anyDone then parts[#parts + 1] = "one of: " .. table.concat(names, " / ") end
+        if not anyDone then
+            local entry = inLog[q[REQANY][1]]
+            local prefix = #names > 1 and "one of: " or (entry and entry.complete and "turn in " or "")
+            parts[#parts + 1] = prefix .. table.concat(names, " / ")
+        end
     end
     return table.concat(parts, ", ")
 end
 
-local Req = { GUESSMIN = {} }   -- GUESSMIN: quests whose required level is a guess (see Info)
+local Req = { GUESSMIN = data.GuessMin }
 do
     local REQS = data.Reqs
     local SKILL_NAMES = {
@@ -322,7 +332,8 @@ do
         for _, p in ipairs(q[REQ] or {}) do
             -- Inferred (the quest that sends you to this giver; no source lists it): said so.
             local why = r.inferred == p and (" |cff9d9d9d(likely: it sends you to %s)|r"):format(q[GIVER]) or ""
-            add(isDone(p), "Done: " .. questName(p) .. why, false, true)
+            local completed = groupDone(id, p)
+            add(completed ~= nil, "Done: " .. questName(completed or p) .. why, false, true)
         end
         if q[REQANY] then
             local any, names = false, {}
@@ -330,7 +341,7 @@ do
                 any = any or isDone(p)
                 names[#names + 1] = questName(p)
             end
-            add(any, "Done one of: " .. table.concat(names, " / "), false, true)
+            add(any, (#names > 1 and "Done one of: " or "Done: ") .. table.concat(names, " / "), false, true)
         end
         if r.startWith then
             add(isDone(r.startWith) or inLog[r.startWith] ~= nil, "Started: " .. questName(r.startWith))
@@ -339,6 +350,23 @@ do
             local name, rank = SKILL_NAMES[r.skill[1]] or ("skill " .. r.skill[1]), skillRank(r.skill[1])
             local you = rank and (" (you: %d)"):format(rank) or ""
             add(rank and rank >= r.skill[2], ("%s %d%s"):format(name, r.skill[2], you))
+        end
+        if r.specialization or r.ranks then
+            local modules = QuestieLoader and QuestieLoader._modules
+            local prof = modules and modules.QuestieProfessions
+            if r.specialization then
+                local ok
+                if prof and prof.HasSpecialization then ok = prof.HasSpecialization(r.specialization) end
+                add(ok, "Specialization: " .. (spellName(r.specialization) or r.specialization))
+            end
+            if r.ranks then
+                local ok
+                if prof and prof.HasProfessionAndRankLevel then
+                    local trained, rank, negative = prof:HasProfessionAndRankLevel(r.ranks)
+                    if negative then ok = not trained or rank else ok = trained and rank end
+                end
+                add(ok, "Profession rank requirement")
+            end
         end
         if r.rep then
             local name, points, unmet = factionInfo(r.rep[1])
@@ -447,11 +475,6 @@ local Info = { MOBS = data.Mobs, SKIP = data.NotLeveling, ITEM = data.ItemStart,
 function Info.minText(id)
     return (Info.GUESSMIN[id] and "about %d" or "%d"):format(DB[id][MINLEVEL])
 end
-for id, q in pairs(DB) do
-    if (q[MINLEVEL] or 0) == 0 and (q[LEVEL] or 0) > 5 then
-        q[MINLEVEL], Info.GUESSMIN[id] = q[LEVEL] - 5, true
-    end
-end
 
 -- "|T..|t Dungeon: The Drowned City" (or Raid) for a quest that's for an instance, else nil.
 function Info.dungeonTag(id)
@@ -467,10 +490,10 @@ Info.SIDE_ICON = {
     A = "|TInterface\\TargetingFrame\\UI-PVP-Alliance:%d:%d:0:0:64:64:0:40:0:40|t",
     H = "|TInterface\\TargetingFrame\\UI-PVP-Horde:%d:%d:0:0:64:64:0:40:0:40|t",
 }
--- Race bits as the build writes them (Forever's Skyborne at 20/21).
+-- Race bits as QuestieDB stores them (Forever's Skyborne at 32/33).
 local racesBySide = {
-    A = { { 1, "Human" }, { 4, "Dwarf" }, { 8, "Night Elf" }, { 64, "Gnome" }, { 1048576, "Skyborne" } },
-    H = { { 2, "Orc" }, { 16, "Undead" }, { 32, "Tauren" }, { 128, "Troll" }, { 2097152, "Skyborne" } },
+    A = { { 1, "Human" }, { 4, "Dwarf" }, { 8, "Night Elf" }, { 64, "Gnome" }, { 4294967296, "Skyborne" } },
+    H = { { 2, "Orc" }, { 16, "Undead" }, { 32, "Tauren" }, { 128, "Troll" }, { 8589934592, "Skyborne" } },
 }
 function Info.sideTag(id)
     local q = DB[id]
@@ -497,6 +520,7 @@ end
 -- "22%", "32-34%", "<1-7%": the quest items' drop chance from the creatures counted for the mob levels (Questie's
 -- drop tables), or nil.
 function Info.dropText(id)
+    data:encounters(id)
     local d = Info.DROPS[id]
     if not d then return nil end
     local function pct(v) return v < 1 and "<1" or tostring(math.floor(v + 0.5)) end
@@ -507,7 +531,7 @@ end
 -- "|cffffd100Mobs:|r level 30-31", "... level 22-27, elite", or nil when Questie doesn't know the quest's creatures
 -- (those you kill, or that drop its items).
 function Info.mobLevels(id)
-    local m = Info.MOBS[id]
+    local m = data:encounters(id)
     if not m then return nil end
     return "|cffffd100Mobs:|r level " .. (m[1] == m[2] and tostring(m[1]) or (m[1] .. "-" .. m[2]))
         .. (m[3] and ", |cffff8080elite (group up)|r" or "")
@@ -642,7 +666,7 @@ local function bestFor(questID)
     if cached ~= nil then return cached or nil end
     local q, best, bestScore = DB[questID], false, 0
     if q then
-        for _, list in ipairs({ q[CHOICE] or {}, q[GIVEN] or {} }) do
+        for _, list in ipairs({ q[CHOICE] or {}, q[GIVEN] or {}, q[POSSIBLE] or {} }) do
             for _, itemID in ipairs(list) do
                 local sc = itemScore(itemID)
                 if sc and sc > bestScore then best, bestScore = itemID, sc end
@@ -924,6 +948,7 @@ Info.SIDE_FACTION = { [47] = "A", [54] = "A", [69] = "A", [72] = "A", [930] = "A
     [890] = "A", [68] = "H", [76] = "H", [81] = "H", [530] = "H", [911] = "H", [510] = "H", [729] = "H", [889] = "H" }
 
 function Info.repText(id)
+    data:details(id)
     local r = Info.REP[id]
     if not r then return nil end
     local gains, losses = {}, {}   -- gains first: Strange Alliance read as a Magram quest (player test)
@@ -1055,23 +1080,13 @@ end
 function M.init()
     M.invalidate()
     mySide = UnitFactionGroup("player") == "Horde" and "H" or "A"
-    -- Name your side's NPC for quests with a different giver on each side.
-    for qid, g in pairs(data.SideGiver) do
-        local q, mine = DB[qid], g[mySide]
-        if q and mine and mine[1] ~= "" then
-            -- The other side's giver takes it back too (Owen Thadd's library quests): yours does.
-            local theirs = g[mySide == "A" and "H" or "A"]
-            if theirs and q[FINISH] == theirs[1] then q[FINISH], q[FZONE], q[FX], q[FY] = mine[1], mine[2], mine[3], mine[4] end
-            q[GIVER], q[ZONE], q[X], q[Y] = mine[1], mine[2], mine[3], mine[4]
-        end
-    end
     local _, classFile, classID = UnitClass("player")
     myClassFile = classFile
     local _, _, raceID = UnitRace("player")
     myClassMask = 2 ^ ((classID or 1) - 1)
-    -- Forever's Skyborne (raceID 95 Alliance, 96 Horde) are stored at bits 20 and 21.
-    local SKYBORNE = { [95] = 20, [96] = 21 }
+    local SKYBORNE = { [95] = 32, [96] = 33 }
     myRaceMask = 2 ^ (SKYBORNE[raceID] or ((raceID or 1) - 1))
+    data:connect()
 end
 
 M.Info, M.Req, M.STATE_TEXT = Info, Req, STATE_TEXT

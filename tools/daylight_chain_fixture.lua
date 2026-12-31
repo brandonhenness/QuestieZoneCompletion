@@ -65,9 +65,13 @@ WorldMapFrame:SetPoint("TOPLEFT",UIParent,"TOPLEFT",10,-20)
 local function noop() end
 local ns = {Adapter={QuestParty=noop,TrackerFocus=noop,ObserveTrackerFocus=noop},RequestRefresh=noop}
 function ns:Print(msg) error(msg) end
-for _, name in ipairs({"Config","ChainData","ChainModel","ChainBrowse","ChainDetails","ChainPage","ChainLog","ChainDock"}) do
+for _, name in ipairs({"Config","ChainHints","ChainSupplement","ChainRewards","ChainLocations",
+    "ChainData","ChainModel","ChainBrowse","ChainDetails","ChainPage","ChainLog","ChainDock"}) do
     assert(loadfile(root.."/"..name..".lua"))(addon,ns)
 end
+local lib, loader = dofile(root .. "/tests/chain_fixture.lua")(nil, nil, nil, 1024)
+QuestieLoader = loader
+assert(ns.ChainData:initialize(lib, true))
 ns.settings = ns.Config.Initialize()
 _G[addon] = ns
 local styled, plain

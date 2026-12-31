@@ -59,22 +59,23 @@ class PackageTests(unittest.TestCase):
         source(self.root)
 
     def test_channels_are_deliberate(self):
-        for tag, channel in [("v1.2.3", "release"), ("v0.1.0-alpha.1", "alpha"), ("v2.0.0-beta.7", "beta")]:
+        for tag, channel in [("v1.2.3", "release"), ("v0.1.0-alpha.1", "alpha"), ("v0.2.1-beta", "beta"), ("0.2.1-beta", "beta")]:
             self.assertEqual(package.release_type(tag), channel)
-        for tag in ("v01.0.0", "v1.0.0-rc.1", "v1.0.0-alpha.0", "v1.0.0; echo token", "main"):
+        for tag in ("v01.0.0", "v1.0.0-rc.1", "v1.0.0-alpha.0", "v0.2.1-beta.1",
+                    "v0.2.1-beta.", "v1.0.0; echo token", "main"):
             with self.assertRaises(ValueError):
                 package.release_type(tag)
 
     def test_zip_is_runtime_only_and_reproducible_across_line_endings(self):
         first = self.root / "a.zip"
         second = self.root / "b.zip"
-        package.build(self.root, first, "v0.1.0-beta.1")
+        package.build(self.root, first, "v0.1.1-beta")
         (self.root / "Config.lua").write_bytes(b"local config = {}\r\n")
-        package.build(self.root, second, "v0.1.0-beta.1")
+        package.build(self.root, second, "v0.1.1-beta")
         self.assertEqual(first.read_bytes(), second.read_bytes())
-        contents = package.validate_zip(first, self.root, "v0.1.0-beta.1")
+        contents = package.validate_zip(first, self.root, "v0.1.1-beta")
         self.assertEqual(len(contents), 4)
-        self.assertIn(b"## Version: 0.1.0-beta.1", contents[package.ADDON + "/" + package.TOC])
+        self.assertIn(b"## Version: 0.1.1-beta", contents[package.ADDON + "/" + package.TOC])
         self.assertNotIn(package.ADDON + "/secret.env", contents)
 
     def test_extra_and_missing_archive_files_fail_closed(self):
@@ -114,26 +115,26 @@ class PackageTests(unittest.TestCase):
         with zipfile.ZipFile(original) as zipped:
             self.assertIn(b"## Version: 0.1.0\n", zipped.read(package.ADDON + "/" + package.TOC))
         with self.assertRaisesRegex(ValueError, "differs"):
-            package.validate_zip(original, self.root, "v0.1.0-beta.1")
-        package.build(self.root, normalized, "v0.1.0-beta.1", source_zip=original)
-        package.build(self.root, local, "v0.1.0-beta.1")
+            package.validate_zip(original, self.root, "v0.1.1-beta")
+        package.build(self.root, normalized, "v0.1.1-beta", source_zip=original)
+        package.build(self.root, local, "v0.1.1-beta")
         self.assertEqual(normalized.read_bytes(), local.read_bytes())
         with zipfile.ZipFile(normalized) as zipped:
-            self.assertIn(b"## Version: 0.1.0-beta.1\n", zipped.read(package.ADDON + "/" + package.TOC))
-        package.validate_zip(normalized, self.root, "v0.1.0-beta.1")
+            self.assertIn(b"## Version: 0.1.1-beta\n", zipped.read(package.ADDON + "/" + package.TOC))
+        package.validate_zip(normalized, self.root, "v0.1.1-beta")
 
     def test_optional_companion_installs_as_a_sibling_and_both_versions_are_stamped(self):
         companion = companion_source(self.root)
         (companion / "secret.env").write_text("never packaged either", encoding="utf-8")
         archive = self.root / "companion.zip"
-        package.build(self.root, archive, "v0.1.0-beta.2")
-        contents = package.validate_zip(archive, self.root, "v0.1.0-beta.2")
+        package.build(self.root, archive, "v0.1.2-beta")
+        contents = package.validate_zip(archive, self.root, "v0.1.2-beta")
         self.assertEqual(len(contents), 10)
         for name, data in COMPANION_FILES.items():
             self.assertEqual(contents[f"{package.COMPANION}/{name}"], data)
         self.assertEqual({name.split("/")[0] for name in contents}, {package.ADDON, package.COMPANION})
         for name in [f"{package.ADDON}/{package.TOC}", package.COMPANION_TOC]:
-            self.assertIn(b"## Version: 0.1.0-beta.2\n", contents[name])
+            self.assertIn(b"## Version: 0.1.2-beta\n", contents[name])
         self.assertEqual(contents[f"{package.ADDON}/LICENSE"], contents[f"{package.COMPANION}/LICENSE"])
         self.assertNotIn(f"{package.COMPANION}/secret.env", contents)
         self.assertFalse(any(name.startswith(f"{package.ADDON}/{package.COMPANION}/") for name in contents))
@@ -247,13 +248,13 @@ class PackageTests(unittest.TestCase):
         original, normalized, local = [self.root / name for name in ("original.zip", "normal.zip", "local.zip")]
         package.build(self.root, original)
         with self.assertRaisesRegex(ValueError, "differs"):
-            package.validate_zip(original, self.root, "v0.1.0-beta.3")
-        package.build(self.root, normalized, "v0.1.0-beta.3", source_zip=original)
+            package.validate_zip(original, self.root, "v0.1.3-beta")
+        package.build(self.root, normalized, "v0.1.3-beta", source_zip=original)
         for name, data in COMPANION_FILES.items():
             (companion / name).write_bytes(data.replace(b"\n", b"\r\n"))
-        package.build(self.root, local, "v0.1.0-beta.3")
+        package.build(self.root, local, "v0.1.3-beta")
         self.assertEqual(normalized.read_bytes(), local.read_bytes())
-        package.validate_zip(normalized, self.root, "v0.1.0-beta.3")
+        package.validate_zip(normalized, self.root, "v0.1.3-beta")
 
 
 class FakeGitHub:
@@ -313,6 +314,20 @@ class PublisherTests(unittest.TestCase):
             publish.publish(self.github, "v0.1.0", self.archive, "Release notes", cf_token="secret",
                             cf_project=123, cf_version=17053, **kwargs)
 
+    def test_beta_upload_uses_the_tag_and_only_its_release_notes(self):
+        tag = "v0.2.1-beta"
+        changelog = "# Changelog\n\n## 0.2.1-beta\n\nCurrent notes.\n\n## 0.2.0-beta.17\n\nPrevious notes."
+        notes = publish.release_notes(changelog, tag)
+        self.assertEqual(notes, "Current notes.")
+        with patch("tools.publish.request", side_effect=self.transport):
+            publish.publish(self.github, tag, self.archive, notes, cf_token="secret", cf_project=123, cf_version=17053)
+        self.assertIn(b'"releaseType": "beta"', self.posts[0][1]["data"])
+        self.assertIn(b"Current notes.", self.posts[0][1]["data"])
+        self.assertNotIn(b"Previous notes.", self.posts[0][1]["data"])
+        receipt = json.loads(self.github.stored["curseforge-upload-receipt.json"])
+        self.assertEqual(receipt["identity"]["tag"], tag)
+        self.assertEqual(receipt["identity"]["releaseType"], "beta")
+
     def test_exact_artifact_upload_and_confirmed_rerun_skips_post(self):
         self.run_publish()
         self.run_publish()
@@ -368,7 +383,7 @@ class PublisherTests(unittest.TestCase):
 
     def test_disabled_curseforge_uses_no_network(self):
         with patch("tools.publish.request") as network:
-            publish.publish(self.github, "v0.1.0-beta.1", self.archive, "Notes")
+            publish.publish(self.github, "v0.1.1-beta", self.archive, "Notes")
             network.assert_not_called()
         self.assertNotIn("curseforge-upload-intent.json", self.github.stored)
 

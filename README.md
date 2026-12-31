@@ -4,9 +4,9 @@
 
 Questie Zone Completion adds progress bars to your quest tracker and a **Quest Chain** tab to the world map in **World of Warcraft: Forever**. See how much of a zone you've finished, which quests unlock the next step and where to pick it up.
 
-**WoW Forever beta** · [GitHub release v0.2.0-beta.17](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.17) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion)
+**WoW Forever beta** · [GitHub release v0.2.1-beta](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.1-beta) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion)
 
-**New in beta.17** — Open the windowed world map and click the book tab beside your quest log, or type `/qzc chain`. Select a quest in the log or focus it in Questie to see its chain. Click **Browse** to find quests by zone, dungeon or gear reward. [Quest Chain guide](#using-quest-chain) · [Testing notes](docs/testing.md)
+**New in 0.2.1-beta** — Quest Chain and Browse now use your installed QuestieDB. Update QuestieDB and reload the UI to see new quests, corrections and translations. Open the book tab on the windowed world map or type `/qzc chain`. [Quest Chain guide](#using-quest-chain) · [Testing notes](docs/testing.md)
 
 ## Features
 
@@ -25,7 +25,7 @@ Questie Zone Completion adds progress bars to your quest tracker and a **Quest C
 Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow/addons/questie), and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) supporting contract 4. Install compatible Forever builds of both dependencies separately. See [integration details](docs/questie-integration.md) for inspected versions and internal interface requirements.
 
 1. Install compatible Forever builds of both dependencies.
-2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.17) or [CurseForge Files](https://www.curseforge.com/wow/addons/questie-zone-completion/files/all).
+2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.1-beta) or [CurseForge Files](https://www.curseforge.com/wow/addons/questie-zone-completion/files/all).
 3. Extract the addon folders into `_forever_/Interface/AddOns/`. The main manifest belongs at `QuestieZoneCompletion/QuestieZoneCompletion.toc`; keep the sibling `QuestieZoneCompletion_DaylightUI` folder too if using DaylightUI.
 4. Restart the client and enable the addon at character selection.
 
@@ -62,7 +62,9 @@ The toolbar below the window title matches the quest log. Click **?** on the rig
 
 You can disable the separate **QuestChain** addon. If enabled, it still manages its labels in Blizzard's log. Questie Zone Completion supplies the DaylightUI Journal labels, hides QuestChain's default map panel while the new tab is enabled and leaves manually moved windows alone. Use `/qzc chain off` to return to the original panel. Spoken and QuestChain are optional.
 
-The chain browser uses an English snapshot with **5,734 quests**. New Forever quests, changed rewards and unavailable requirements may be missing. Completion flags and log progress come from the current character. The tracker still uses live Questie categories and eligibility rules.
+Quest Chain reads your installed QuestieDB after Questie finishes loading. Update QuestieDB and reload the UI to pick up new quests, corrections and translations. The first time you open the panel after login, you may briefly see a loading message. Completion flags and log progress still come from your character.
+
+The addon supplements missing XP, money, reward choices, gear stats and some optional introductions. **Possible rewards** lists items QuestieDB links to a quest without specifying how they're awarded. Reward totals and gear suggestions can be incomplete.
 
 ## Usage
 
@@ -146,12 +148,12 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 python tools/package.py --output dist/QuestieZoneCompletion-dev-forever.zip
 ```
 
-CI checks Lua syntax/behavior, manifest safety and ZIP contents. Only version tags can publish, after validation and explicit repository setup. GitHub and CurseForge receive the same validated ZIP; upload receipts protect reruns. See [release setup and checklist](docs/releasing.md).
+CI checks Lua syntax and behavior, manifest safety and ZIP contents. Only version tags can publish. Beta tags use `vMAJOR.MINOR.PATCH-beta`. Increment the patch for compatible fixes, the minor version for new features and the major version for breaking changes. GitHub and CurseForge receive the same validated ZIP. See the [release checklist](docs/releasing.md).
 
 Report issues at [GitHub Issues](https://github.com/brandonhenness/QuestieZoneCompletion/issues), including client/addon versions, zone, progress basis and reproducible steps. Contributions are welcome.
 
 ## License
 
-The chain modules adapt data and logic from [QuestChain 1.0.7](https://www.curseforge.com/wow/addons/questchain) by Tom (ridasak), GPL-3.0. Quest data comes from Questie through Completao!! Forever by BakalaoStudios / LechuckThePirate, with additional links, creature levels and drop information from QuestieDB. Item data comes from Blizzard. Spoken provides optional UI helpers at runtime. No Spoken files or textures are bundled.
+The chain modules adapt logic and supplemental data from [QuestChain 1.0.7](https://www.curseforge.com/wow/addons/questchain) by Tom (ridasak), GPL-3.0. Questie and QuestieDB supply the quest catalog at runtime. The supplemental data credits Completao!! Forever by BakalaoStudios / LechuckThePirate and Blizzard's quest and item data. Spoken provides optional UI helpers at runtime. No Spoken files or textures are bundled.
 
 [GNU GPL v3](LICENSE), including the independently written optional companion. Questie, QuestieDB and DaylightUI remain separate projects with their own licenses and are not modified or redistributed. The companion includes no DaylightUI code, art or media; DaylightUI's [license](https://github.com/dayightt/DaylightUI/blob/56692985dd8c22f4e4fcbff29830f45384f72de5/LICENSE) permits free plugins and requires the **(DaylightUI Plugin)** title suffix.

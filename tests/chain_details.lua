@@ -1,4 +1,5 @@
 return function(test, equal)
+    local loadChains = dofile("tests/chain_fixture.lua")
     local function fixture()
         local ns, frames = {}, {}
         local env = setmetatable({}, { __index = _G })
@@ -61,10 +62,7 @@ return function(test, equal)
             IsQuestFlaggedCompleted = function() return false end,
             GetQuestObjectives = function() return {{ text = "0/1 Videre Elixir" }} end,
         }
-        for _, name in ipairs({"ChainData", "ChainModel", "ChainDetails"}) do
-            setfenv(assert(loadfile(name .. ".lua")), env)("QuestieZoneCompletion", ns)
-        end
-        ns.ChainModel.init()
+        loadChains(ns, env, {"ChainDetails"})
         return ns.ChainDetails, env, frames, ns.ChainModel, ns
     end
 

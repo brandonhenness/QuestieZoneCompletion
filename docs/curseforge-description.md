@@ -11,7 +11,7 @@ Open the **windowed world map** and click the **book tab** beside the quest log,
 - Open **Browse** to find quests in your zone. Type a quest or zone name to search everywhere. Use **Zones** and **Gear** to pick dungeons and rewards, or narrow the list with **Near level**, **Unfinished** and **Chains**.
 - With Spoken installed, switch between **Quest Chain** and **Place Story** using the tabs on the outer edge of the open panel.
 
-The chain browser includes an English snapshot of 5,734 quests. Some new quests and changed rewards may be missing. It uses data and logic adapted from [QuestChain](https://www.curseforge.com/wow/addons/questchain) by Tom (ridasak). QuestChain and Spoken are optional.
+The browser uses your installed QuestieDB. Update QuestieDB and reload the UI to see new quests, corrections and translations. **Possible rewards** lists items whose reward rules are unknown. Some requirements and rewards may be incomplete. Supplemental data and chain logic are adapted from [QuestChain](https://www.curseforge.com/wow/addons/questchain) by Tom (ridasak). QuestChain and Spoken are optional.
 
 ### Read your progress
 

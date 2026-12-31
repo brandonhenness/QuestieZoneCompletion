@@ -20,14 +20,14 @@ COMPANION_TOC = f"{COMPANION}/{COMPANION}.toc"
 COMPANION_LOAD_ORDER = ("DaylightIntegration.lua", "DaylightSettings.lua", "DaylightJournal.lua", "DaylightStyle.lua")
 MANIFESTS = {TOC, COMPANION_TOC}
 INTERFACE = "16001"
-SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta)\.([1-9]\d*))?\Z")
+SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(beta|alpha\.[1-9]\d*))?\Z")
 
 
 def release_type(version: str) -> str:
     match = SEMVER.fullmatch(version)
     if not match:
-        raise ValueError("Use vMAJOR.MINOR.PATCH, optionally -alpha.N or -beta.N")
-    return match.group(4) or "release"
+        raise ValueError("Use vMAJOR.MINOR.PATCH, optionally -alpha.N or -beta")
+    return (match.group(4) or "release").partition(".")[0]
 
 
 def read_manifest(root: Path, toc: str = TOC) -> tuple[dict[str, str], list[str]]:

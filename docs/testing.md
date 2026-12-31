@@ -1,5 +1,16 @@
 # Validation and manual test matrix
 
+## QuestieDB-backed chains
+
+From a QuestieDB checkout containing its Lua 5.1 emulator, set `QZC` to this repository and `DB` to the installed Forever QuestieDB addon directory. Run both faction checks after changing the database reader.
+
+```sh
+lua5.1 "$QZC/tools/questiedb_chain_fixture.lua" "$QZC" "$DB" Alliance
+lua5.1 "$QZC/tools/questiedb_chain_fixture.lua" "$QZC" "$DB" Horde
+```
+
+The installed QuestieDB 1.1.20 supplied 6,182 named quests and three unnamed records. Both runs checked that every named quest appears exactly once in its own chain. The checks also cover the 13-step Videre Elixir chain, Gregan's helper, Aquementas pickup and turn-in zones, a newly discoverable quest, the zone picker and Gear. These checks simulate the game client. In WoW, check loading immediately after login, step labels after indexing, localized zone names and rewards that appear after the client loads item information.
+
 ## Quest Chain in beta.17
 
 On 2026-12-30, **432 Lua tests** and **25 Python tests** passed. Lua 5.1 compiled 39 files including the two DaylightUI fixtures. Separate mock runs loaded the installed Spoken 3.19.0 parchment and scrollbar helpers and opened all 5,734 records. A simulated map ran 64 combinations against the installed Spoken Places map script, covering initial visibility, outer tabs, load order, independent tabs, border styles and input mode changes. The simulation checked panel positions on the click frame and after deferred layout. Additional tests exercised four registered panels, a crowded column and a narrow screen. The installed Questie 12.23.0 focus button and tracker passed a simulated switch, failed focus, stale redraw, reopen and return to the log.

@@ -146,6 +146,7 @@ end
 local function connect()
     loadDaylightSupport()
     local ok, message = ns.Adapter:Connect(function()
+        if ns.ChainData then ns.ChainData:connect() end
         observeTracker()
         ns:RequestRefresh()
     end, function(_, objectiveIndex, reason)

@@ -1,27 +1,95 @@
 return function(test, equal)
-    -- Compile the generated data once and evaluate it privately for each character.
-    local data = assert(loadfile("ChainData.lua"))
-    local model = assert(loadfile("ChainModel.lua"))
-    local function fresh()
-        local ns, done = {}, {}
-        local env = {
-            pairs = pairs, ipairs = ipairs, type = type, select = select, pcall = pcall,
-            tonumber = tonumber, tostring = tostring, math = math, string = string, table = table,
+    local loadChains = dofile("tests/chain_fixture.lua")
+    local function character()
+        local done = {}
+        local env = setmetatable({
             UnitLevel = function() return 50 end,
             UnitRace = function() return "Human", "Human", 1 end,
             UnitClass = function() return "Rogue", "ROGUE", 4 end,
             UnitFactionGroup = function() return "Alliance" end,
             C_QuestLog = {IsQuestFlaggedCompleted = function(id) return done[id] == true end},
-        }
-        local globals = setmetatable({}, {
-            __index = env,
-            __newindex = function(_, key) error("Unexpected global write: " .. key) end,
-        })
-        setfenv(data, globals)("QuestieZoneCompletion", ns)
-        setfenv(model, globals)("QuestieZoneCompletion", ns)
-        ns.ChainModel.init()
-        return ns.ChainModel, env, done
+        }, {__index = _G})
+        return env, done
     end
+
+    local function fresh(customize)
+        local ns = {}
+        local env, done = character()
+        loadChains(ns, env, nil, customize)
+        return ns.ChainModel, env, done, ns.ChainData
+    end
+
+    local function deferred()
+        local env, ns = character(), {}
+        env.Questie = {API = {isReady = false}}
+        env.timers, env.refreshes = {}, 0
+        env.C_Timer = {After = function(_, callback) table.insert(env.timers, callback) end}
+        env.GetLibQuestieDB = function(contract, name)
+            equal(contract, 4)
+            equal(name, "QuestieZoneCompletion")
+            return env.LibQuestieDB
+        end
+        ns.ChainDock = {RefreshData = function() env.refreshes = env.refreshes + 1 end}
+        loadChains(ns, env, {"ChainBrowse"}, 1024, true)
+        return ns.ChainData, env, ns.ChainBrowse
+    end
+
+    test("Quest Chain waits for Questie and publishes one complete index across multiple frames", function()
+        local data, env, browse = deferred()
+        equal(data.status, "waiting")
+        equal(#env.timers, 0)
+        equal(env.refreshes, 0)
+        env.Questie.API.isReady = true
+        data:connect()
+        data:connect()
+        local ticks = 0
+        while #env.timers > 0 do
+            equal(#env.timers, 1)
+            equal(data.status, "loading")
+            equal(next(data.DB), nil)
+            equal(#browse.search({}, {}), 0)
+            equal(env.refreshes, 0)
+            table.remove(env.timers, 1)()
+            ticks = ticks + 1
+            assert(ticks < 1024, "quest indexing stalled")
+        end
+        assert(ticks > 1)
+        equal(data.status, "ready")
+        equal(#browse.search({query = "Extra quest"}, {}), 1024)
+        data:connect()
+        equal(env.refreshes, 1)
+        equal(#env.timers, 0)
+    end)
+
+    test("an absent Questie or incompatible QuestieDB is unavailable instead of waiting indefinitely", function()
+        for _, missing in ipairs({"Questie", "QuestieDB"}) do
+            local data, env, browse = deferred()
+            if missing == "Questie" then env.Questie = false
+            else
+                env.Questie.API.isReady = true
+                env.GetLibQuestieDB = function() return nil end
+            end
+            data:connect()
+            equal(data.status, "unavailable", missing)
+            equal(#env.timers, 0)
+            equal(next(data.DB), nil)
+            equal(#browse.search({}, {}), 0)
+        end
+    end)
+
+    test("a provider error mid-scan cannot expose a partial chain", function()
+        local data, env = deferred()
+        env.Questie.API.isReady = true
+        data:connect()
+        equal(data.status, "loading")
+        env.LibQuestieDB.Quest.name = function() error("provider failed") end
+        table.remove(env.timers, 1)()
+        equal(data.status, "unavailable")
+        assert(data.error:find("provider failed", 1, true))
+        equal(#env.timers, 0)
+        equal(next(data.DB), nil)
+        equal(env.refreshes, 1)
+    end)
 
     test("The Videre Elixir has 13 ordered steps and a distinct helper quest", function()
         local m, _, done = fresh()
@@ -185,17 +253,17 @@ return function(test, equal)
     test("character masks distinguish faction, class, race and both Skyborne variants", function()
         local m, env, done = fresh()
         equal(m.usable(3102), true)
-        equal(m.usable(92849), false)
+        equal(m.usable(92597), false)
         equal(m.usable(788), false)
         env.UnitRace = function() return "Skyborne", "Skyborne", 95 end
         m.init()
         equal(m.usable(3102), false)
-        equal(m.usable(92849), true)
+        equal(m.usable(92597), true)
         env.UnitRace = function() return "Skyborne", "Skyborne", 96 end
         env.UnitFactionGroup = function() return "Horde" end
         m.init()
         equal(m.usable(92514), true)
-        equal(m.usable(92849), false)
+        equal(m.usable(92597), false)
         equal(m.usable(1502), false)
         env.UnitClass = function() return "Warrior", "WARRIOR", 1 end
         m.init()
@@ -223,10 +291,10 @@ return function(test, equal)
         env.UnitLevel = function() return 8 end
         equal(m.questState(12, {}), "lowlevel")
         assert(m.Req.lines(12, "lowlevel", {})[1]:find("Level 9", 1, true))
-        equal(m.Info.minText(96337), "about 48")
+        equal(m.Info.minText(96337), "48")
     end)
 
-    test("reward hints and encounter details come from the private data", function()
+    test("reward hints and encounter details combine QuestieDB with supplemental gear", function()
         local m = fresh()
         equal(m.bestFor(14), 1480)
         assert(m.itemScore(1480) > 0)
@@ -238,18 +306,76 @@ return function(test, equal)
         equal(m.Entrance["Blackrock Depths"][1], "Searing Gorge")
     end)
 
-    test("every bundled quest is reachable exactly once including chains longer than 40 steps", function()
-        local m = fresh()
-        local count, longest = 0, 0
-        for id in pairs(m.DB) do
+    test("the installed database supplies changed text, XP, minimum levels and new steps", function()
+        local m, _, _, data = fresh(function(quests, xp)
+            quests[3909].name = "Updated title"
+            quests[3909].objectivesText = {"First part.", "", "Second part."}
+            xp[3909][2] = 6123
+            quests[200001] = {name = "A new beginning", preQuestSingle = {3962}, questLevel = 53, requiredLevel = 0}
+        end)
+        local q = m.DB[3909]
+        equal(q[m.K.NAME], "Updated title")
+        equal(q[m.K.XP], 6123)
+        data:details(3909)
+        assert(m.objectiveText(q):find("First part%..+Second part%."))
+        equal(m.Info.minText(200001), "about 48")
+        local list = m.buildChain(3909, {})
+        equal(list[14], 200001)
+    end)
+
+    test("supplemental data never restores quests removed from the installed database", function()
+        local m = fresh(function(quests)
+            quests[9], quests[109], quests[4041] = nil, nil, nil
+        end)
+        equal(m.DB[9], nil) -- still has reward groups and item links
+        equal(m.DB[109], nil) -- still an optional introduction in the hints
+        equal(m.DB[4041], nil) -- still listed in the parent's childQuests
+        equal(table.concat(m.buildChain(12), ","), "12,13,14")
+        local _, _, _, _, unlocks = m.buildChain(3909)
+        equal(#unlocks, 0)
+    end)
+
+    test("only positive group requirements can credit an exclusive alternative", function()
+        local m, _, done = fresh(function(quests)
+            quests[9].exclusiveTo = {12}
+            quests[16].preQuestGroup = {9}
+            quests[56].preQuestGroup = {-9}
+        end)
+        done[12] = true
+        equal(m.questState(16, {}), "available")
+        equal(m.questState(56, {}), "locked")
+        assert(m.blockerLine(56, "locked", {}):find("The Killing Fields", 1, true))
+        done[9] = true
+        equal(m.questState(56, {}), "available")
+    end)
+
+    test("a QuestieDB closure does not create a prerequisite or an extra chain step", function()
+        local m = fresh(function(quests)
+            quests[9].nextQuestInChain = 12
+        end)
+        equal(#m.buildChain(9), 1)
+        equal(m.questState(12, {}), "available")
+        equal(m.questState(9, {[12] = {}}), "closed")
+    end)
+
+    test("every database quest is reachable exactly once including chains longer than 40 steps", function()
+        local m, env = fresh(function(quests)
+            for id = 200001, 200050 do
+                quests[id] = {name = "New quest " .. id, requiredLevel = 10, questLevel = 15,
+                    preQuestSingle = id > 200001 and {id - 1} or nil}
+            end
+        end)
+        for _, id in ipairs(env.LibQuestieDB.Quest.GetAllIds()) do
             local list, seen = m.buildChain(id), {}
             for _, step in ipairs(list) do
                 assert(m.DB[step] and not seen[step], "Invalid step for quest " .. id)
                 seen[step] = true
             end
             assert(seen[id], "Missing selected quest " .. id)
-            count, longest = count + 1, math.max(longest, #list)
         end
-        assert(count > 5000 and longest > 40)
+        local chain = m.buildChain(200025)
+        equal(#chain, 50)
+        equal(chain[1], 200001)
+        equal(chain[50], 200050)
     end)
 end

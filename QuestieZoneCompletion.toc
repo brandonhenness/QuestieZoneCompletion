@@ -2,7 +2,7 @@
 ## Title: Questie Zone Completion
 ## Notes: Questie progress bars and a quest chain tab beside the world map and quest log.
 ## Author: Brandon Henness and contributors
-## Version: 0.2.0-beta.17
+## Version: 0.2.1-beta
 ## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests, Spoken, Spoken_Places, QuestChain
 ## SavedVariablesPerCharacter: QuestieZoneCompletionDB
 ## Category: Quests
@@ -17,6 +17,10 @@ OverallProgress.lua
 TrackerIntegration.lua
 SectionIntegration.lua
 UI.lua
+ChainHints.lua
+ChainSupplement.lua
+ChainRewards.lua
+ChainLocations.lua
 ChainData.lua
 ChainModel.lua
 ChainBrowse.lua

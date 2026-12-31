@@ -12,12 +12,16 @@ local aliases = {
     ["The Temple of Atal'Hakkar"] = "Sunken Temple", ["Temple of Atal'Hakkar"] = "Sunken Temple",
     ["Ahn'Qiraj Temple"] = "Temple of Ahn'Qiraj",
 }
-local instances = {}
-for _, entry in pairs(Info.DUNGEON) do instances[entry[1]] = true end
-for name in pairs(M.Entrance) do instances[name] = true end
+local instances
 
 function B.instanceName(name)
     if type(name) ~= "string" or name == "" then return end
+    if ns.ChainData.status ~= "ready" then return end
+    if not instances then
+        instances = {}
+        for _, entry in pairs(Info.DUNGEON) do instances[entry[1]] = true end
+        for entry in pairs(M.Entrance) do instances[entry] = true end
+    end
     name = name:gsub("%s+%-%s+.*$", "")
     name = aliases[name] or name
     if instances[name] then return name end
@@ -46,7 +50,7 @@ local function index()
         groups[name][id] = true
     end
     for id, quest in pairs(DB) do
-        if M.usable(id) then
+        if not ns.ChainData.Hidden[id] and M.usable(id) then
             if Info.isStart(id) then starts[id] = true end
             local zone = quest[K.ZONE] or ""
             local entrance = M.Entrance[zone]
@@ -123,6 +127,7 @@ end
 local function dungeonName(name)
     -- The temple entrance uses the full name, the database uses the shorter one.
     local instance = B.instanceName(name) or name
+    if dungeons[instance] then return instance end
     return instance == "Temple of Ahn'Qiraj" and "Ahn'Qiraj" or instance
 end
 
@@ -152,7 +157,8 @@ local function hasGear(list, gear)
         end
     end
     for _, id in ipairs(list) do
-        if wanted(DB[id][K.CHOICE]) or wanted(DB[id][K.GIVEN]) then return true end
+        local q = DB[id]
+        if wanted(q[K.CHOICE]) or wanted(q[K.GIVEN]) or wanted(q[K.POSSIBLE]) then return true end
     end
 end
 
@@ -176,6 +182,7 @@ local function selectionKey(value)
 end
 
 function B.search(opts, inLog)
+    if ns.ChainData.status ~= "ready" then return {} end
     opts, inLog = opts or {}, inLog or M.questsInLog()
     local state = snapshot(inLog)
     local query = (opts.query or ""):lower():match("^%s*(.-)%s*$")
@@ -242,6 +249,7 @@ function B.search(opts, inLog)
 end
 
 function B.zones(inLog)
+    if ns.ChainData.status ~= "ready" then return {} end
     inLog = inLog or M.questsInLog()
     local state = snapshot(inLog)
     if state.zones then return state.zones end
@@ -266,7 +274,7 @@ function B.zones(inLog)
         if level > 0 then
             z.low, z.high = math.min(z.low or level, level), math.max(z.high or level, level)
         end
-        local mob = Info.MOBS[info.nextStep]
+        local mob = ns.ChainData:encounters(info.nextStep)
         if mob then
             z.mobLow, z.mobHigh = math.min(z.mobLow or mob[1], mob[1]), math.max(z.mobHigh or mob[2], mob[2])
         end

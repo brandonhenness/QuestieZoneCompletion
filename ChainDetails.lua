@@ -70,6 +70,7 @@ end
 -- The tooltip and the expanded step use the same facts. Keep their roles
 -- separate so a wrapped paragraph never has to share a line with a label.
 local function describe(id, state, inLog)
+    ns.ChainData:details(id)
     local q = M.DB[id]
     local data = {objective = M.objectiveText(q), facts = {}, rewards = {}}
     local function fact(text)
@@ -112,16 +113,17 @@ local function describe(id, state, inLog)
     if (q[K.XP] or 0) > 0 then
         data.rewards[1] = (BreakUpLargeNumbers and BreakUpLargeNumbers(q[K.XP]) or q[K.XP]) .. " XP"
     end
-    data.rewards[#data.rewards + 1] = M.money(q[K.MONEY])
+    data.rewards[#data.rewards + 1] = M.money(ns.ChainRewards.money(id))
     data.rep = Info.repText(id)
     return data
 end
 
 local function eachReward(id, visit)
     local q, best = M.DB[id], M.bestFor(id)
-    for _, key in ipairs({ K.CHOICE, K.GIVEN }) do
+    for _, key in ipairs({ K.CHOICE, K.GIVEN, K.POSSIBLE }) do
         local items = q[key] or {}
-        local label = key == K.CHOICE and #items > 1 and "Choose one" or "Guaranteed"
+        local label = key == K.POSSIBLE and "Possible rewards"
+            or key == K.CHOICE and #items > 1 and "Choose one" or "Guaranteed"
         for i, itemID in ipairs(items) do
             local item = M.ITEMS[itemID]
             visit(itemID, i == 1 and label, item and item[K.I_SHORT] or "", best == itemID)
@@ -543,6 +545,7 @@ function D.expand(parent, top, width, id, state, inLog, onChanged, style)
     location(same and "Start and finish" or "Start", q[K.GIVER], q[K.ZONE], q[K.X], q[K.Y])
     if not same then location("Finish", q[K.FINISH], q[K.FZONE], q[K.FX], q[K.FY]) end
     local hasItems = (q[K.CHOICE] and q[K.CHOICE][1]) or (q[K.GIVEN] and q[K.GIVEN][1])
+        or (q[K.POSSIBLE] and q[K.POSSIBLE][1])
     if #data.rewards > 0 or data.rep or hasItems then
         heading("Rewards")
         if #data.rewards > 0 then write("rewards", ink(table.concat(data.rewards, "    ")), bodyFont, 4) end

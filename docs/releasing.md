@@ -175,10 +175,13 @@ describe that validation limit without claiming unperformed client tests.
 
 Ordinary branch pushes and pull requests run CI only. A pushed tag runs source,
 Lua 5.1, behavior, package and publisher tests before preparing an installable ZIP.
-Tags must be `vMAJOR.MINOR.PATCH`, `vMAJOR.MINOR.PATCH-alpha.N` or
-`vMAJOR.MINOR.PATCH-beta.N` (positive `N`). Other prerelease spellings fail
-validation. Alpha/beta tags create GitHub prereleases and the matching CurseForge
-channel; stable tags use `release`.
+Use `vMAJOR.MINOR.PATCH-beta` for beta releases. Keep the suffix fixed and
+increment the patch for compatible fixes and maintenance. Increment the minor
+version for new features and reserve the major version for breaking changes.
+Numbered beta suffixes are historical and fail validation for new releases.
+Alpha tags use `vMAJOR.MINOR.PATCH-alpha.N` (positive `N`). Alpha and beta tags
+create GitHub prereleases and use the matching CurseForge channel. Stable tags
+use `vMAJOR.MINOR.PATCH` and the `release` channel.
 
 The release job uses [BigWigsMods/packager](https://github.com/BigWigsMods/packager)
 at reviewed commit `01e8631a69c69d7654c788d152630d5fed9e3812`, with uploads disabled
@@ -270,16 +273,16 @@ before creating the GitHub draft, rather than silently skipping the upload.
    compatibility limitations and manual results. Review dependencies and licenses.
    For player-facing changes, update the [CurseForge project description](curseforge-description.md)
    and apply it through the author portal. The tag workflow publishes file notes separately.
-2. Curate `CHANGELOG.md` for the tag. Its contents are used as release notes on
-   both services. The initial public tag is `v0.2.0-beta.5`; retain a beta channel
-   while broader in-game validation remains outstanding.
+2. Update both addon manifests and add a matching version heading to
+   `CHANGELOG.md`, e.g. `## 0.2.1-beta`. The publisher sends that section to
+   both services. Retain the beta channel while broader in-game validation remains outstanding.
 3. Run local checks:
 
    ```powershell
    python tools/package.py
    lua5.1 tests/run.lua
    python -m unittest discover -s tests -p 'test_*.py' -v
-   python tools/package.py --version v0.2.0-beta.17 --output dist/QuestieZoneCompletion-v0.2.0-beta.17-forever.zip
+   python tools/package.py --version v0.2.1-beta --output dist/QuestieZoneCompletion-v0.2.1-beta-forever.zip
    ```
 
    Lua executable names vary locally. CI additionally compiles every Lua file
@@ -287,8 +290,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 4. Commit the reviewed changes, then create and push the deliberate version tag:
 
    ```powershell
-   git tag -a v0.2.0-beta.17 -m 'Questie Zone Completion 0.2.0 beta 17'
-   git push origin v0.2.0-beta.17
+   git tag -a v0.2.1-beta -m 'Questie Zone Completion 0.2.1-beta'
+   git push origin v0.2.1-beta
    ```
 
 5. Inspect Actions validation, archive contents, SHA-256 and the GitHub Release.

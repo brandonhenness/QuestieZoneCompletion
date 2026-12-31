@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1-beta
+
+**Quest Chain and Browse now use your installed QuestieDB.** Update QuestieDB and reload the UI to see new quests, corrected prerequisites, locations and translations. Your existing settings and progress carry over.
+
+- Quest Chain builds its index in small batches after Questie is ready. You may see a brief loading message after login.
+- **Possible rewards** lists items linked to a quest when the database doesn't say whether they're guaranteed or selectable. The Gear filter can use equipment stats supplied by WoW.
+- The download is smaller because it no longer includes a separate English quest catalog.
+
+Requires Questie and QuestieDB for WoW Forever 1.60.1. Reward estimates can be incomplete. Both factions passed simulated checks against QuestieDB 1.1.20. In-game verification is still pending.
+
 ## 0.2.0-beta.17
 
 **New Quest Chain tab** — Open the windowed world map and select the book beside your quest log, or type `/qzc chain`. See what you've completed, what unlocks next and where to go.

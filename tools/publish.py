@@ -188,6 +188,18 @@ def publish(github: GitHub, tag: str, archive: Path, changelog: str, *, cf_token
     print(f"GitHub Release ready: {tag}; artifact sha256 {digest}")
 
 
+def release_notes(changelog: str, tag: str) -> str:
+    """Keep earlier releases' instructions out of the current file description."""
+    heading = "## " + tag.removeprefix("v")
+    lines = changelog.splitlines()
+    start = lines.index(heading)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    notes = "\n".join(lines[start + 1:end]).strip()
+    if not notes:
+        raise ValueError(f"Missing release notes for {tag}")
+    return notes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
@@ -206,8 +218,9 @@ def main():
         raise ValueError("Publishing is restricted to a tag-push workflow")
     validate_zip(args.archive, args.root, args.tag)
     enabled = os.environ.get("CF_PUBLISH_ENABLED") == "true"
+    notes = release_notes((args.root / "CHANGELOG.md").read_text(encoding="utf-8"), args.tag)
     publish(GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]), args.tag, args.archive,
-            (args.root / "CHANGELOG.md").read_text(encoding="utf-8"), cf_token=cf_token,
+            notes, cf_token=cf_token,
             cf_project=int(os.environ.get("CF_PROJECT_ID", "0")) if enabled else None,
             cf_version=int(os.environ.get("CF_GAME_VERSION_ID", "0")) if enabled else None)
 

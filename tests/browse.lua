@@ -1,4 +1,5 @@
 return function(test, equal)
+    local loadChains = dofile("tests/chain_fixture.lua")
     local function fresh()
         local ns, state = {}, {level = 26, done = {}, zone = "Duskwood"}
         local env = setmetatable({
@@ -11,10 +12,7 @@ return function(test, equal)
             GetQuestDifficultyColor = false,
             C_QuestLog = {IsQuestFlaggedCompleted = function(id) return state.done[id] end},
         }, {__index = _G})
-        for _, file in ipairs({"ChainData", "ChainModel", "ChainBrowse"}) do
-            setfenv(assert(loadfile(file .. ".lua")), env)("QuestieZoneCompletion", ns)
-        end
-        ns.ChainModel.init()
+        loadChains(ns, env, {"ChainBrowse"})
         return ns.ChainBrowse, state
     end
 

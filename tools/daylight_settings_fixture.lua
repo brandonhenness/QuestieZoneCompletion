@@ -35,11 +35,17 @@ end
 local ns, refreshes = {}, 0
 function ns:RequestRefresh() refreshes = refreshes + 1 end
 function ns:Print(message) error(message) end
-for _, file in ipairs({"Config", "QuestieAdapter", "ChainData", "ChainModel", "ChainBrowse",
+for _, file in ipairs({"Config", "QuestieAdapter", "ChainHints", "ChainSupplement", "ChainRewards",
+    "ChainLocations", "ChainData", "ChainModel", "ChainBrowse",
     "ChainDetails", "ChainPage", "ChainLog", "ChainDock"}) do
     assert(loadfile(root .. "/" .. file .. ".lua"))(addon, ns)
 end
 ns.settings = ns.Config.Initialize()
+if quests then
+    local lib, loader = dofile(root .. "/tests/chain_fixture.lua")()
+    QuestieLoader = loader
+    assert(ns.ChainData:initialize(lib, true))
+end
 _G[addon] = ns
 local private = {}
 assert(loadfile(folder .. "DaylightIntegration.lua"))(companion, private)

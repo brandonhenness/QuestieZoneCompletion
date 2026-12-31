@@ -491,10 +491,10 @@ local function summary(self, list, soft)
                 done = done + 1
             else
                 xp = xp + (q[K.XP] or 0)
-                copper = copper + math.max(0, q[K.MONEY] or 0)
+                copper = copper + math.max(0, ns.ChainRewards.money(id))
                 local item = M.bestFor(id)
                 if item and M.itemScore(item) > score then best, score = item, M.itemScore(item) end
-                local mobs = M.Info.MOBS[id]
+                local mobs = ns.ChainData:encounters(id)
                 if mobs then
                     low, high = math.min(low or mobs[1], mobs[1]), math.max(high or mobs[2], mobs[2])
                     elite = elite or mobs[3]
@@ -664,7 +664,8 @@ function Page:Render(offset)
     self.drawing = true
     D.hide()
     local v = self.view
-    local searching = v.options and not v.picker
+    local status = ns.ChainData.status
+    local searching = status == "ready" and v.options and not v.picker
     self.controls:SetShown(not not searching)
     self.zones:SetShown(not not searching)
     self.gear:SetShown(not not searching)
@@ -699,6 +700,11 @@ function Page:Render(offset)
     if not v.tips then self.log = M.questsInLog() end
     if v.tips then
         drawTips(self)
+    elseif status == "unavailable" then
+        heading(self, "Quest Chain", "Quest data unavailable")
+        add(self, {name = "Enable or update Questie and QuestieDB, then reload."})
+    elseif status ~= "ready" then
+        heading(self, "Quest Chain", "Loading quest data from QuestieDB…")
     elseif v.options then
         drawBrowse(self)
     elseif not v.id then

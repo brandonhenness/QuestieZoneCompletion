@@ -1,10 +1,7 @@
 return function(test, equal)
-    local modules = {}
-    for _, name in ipairs({"Config", "ChainData", "ChainModel", "ChainBrowse", "ChainDetails", "ChainPage"}) do
-        modules[#modules + 1] = assert(loadfile(name .. ".lua"))
-    end
+    local loadChains = dofile("tests/chain_fixture.lua")
 
-    local function fixture(spoken, navigation)
+    local function fixture(spoken, navigation, extraRows)
         local s = {selected = 3909, complete = {[3844] = true, [3845] = true, [3908] = true}, timers = {}}
         local env = setmetatable({}, {__index = _G})
         local function noop() end
@@ -109,9 +106,9 @@ return function(test, equal)
             end}
         end
         local ns = {Adapter = {QuestParty = noop}, ChainLog = {Selection = function() return s.selected end}}
-        for _, module in ipairs(modules) do setfenv(module, env)("QuestieZoneCompletion", ns) end
+        setfenv(assert(loadfile("Config.lua")), env)("QuestieZoneCompletion", ns)
         ns.settings = ns.Config.Initialize()
-        ns.ChainModel.init()
+        loadChains(ns, env, {"ChainBrowse", "ChainDetails", "ChainPage"}, extraRows)
         if navigation then
             s.env = env
             env.QuestMapFrame = frame()
@@ -331,7 +328,7 @@ return function(test, equal)
     end)
 
     test("a pending search cannot reset a scrolled list after a quick visit to Tips", function()
-        local s, p = fixture()
+        local s, p = fixture(false, false, 24)
         p.browse:click()
         p:Scroll(80)
         equal(p.scroll.offset, 80)
@@ -462,7 +459,7 @@ return function(test, equal)
         local s, p = fixture(true, true)
         s.env.GetRealZoneText = function() return "Tanaris" end
         p.browse:click()
-        equal(p.sub.text, "Tanaris  •  38 results")
+        equal(p.sub.text, "Tanaris  •  " .. #p.results .. " results")
         local compact = p.resultHeight
         local chain, reward = s:find("id", 1690), s:find("id", 3520)
         assert(not chain.item and reward.item)
@@ -470,9 +467,9 @@ return function(test, equal)
         equal(chain.note.text, "0/2")
         equal(chain.note.point[1], "RIGHT")
         equal(chain.name.point[3], 0)
-        assert(not chain.stripe.shown and reward.stripe.shown)
         for _, row in ipairs(p.rows) do
             if row.shown then
+                equal(row.stripe.shown, row.line.result % 2 == 0)
                 assert(not row.note.text:find("Tanaris"))
                 equal(row.height, compact)
             end
@@ -574,7 +571,7 @@ return function(test, equal)
     end)
 
     test("global search and rarity filters preserve the browse history without allocating thousands of frames", function()
-        local s, page = fixture()
+        local s, page = fixture(false, false, 1024)
         page.browse:click()
         equal(page.view.options.zones.Feralas, true)
         page.zones:click()

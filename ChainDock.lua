@@ -466,8 +466,17 @@ function Dock:ShowQuest(id)
     if visible(panel) and page.view and page.view.id ~= id then page:Update(id) end
 end
 
+function Dock:RefreshData()
+    if not started then return end
+    ns.ChainModel.invalidate()
+    ns.ChainBrowse.invalidate()
+    ns.ChainLog:Tags()
+    if page and page.visible then page:Update() end
+end
+
 function Dock:ApplySettings()
     if not started then return end
+    if ns.ChainData then ns.ChainData:connect() end
     if tagged ~= ns.settings.chainTags then
         tagged = ns.settings.chainTags
         ns.ChainLog:Tags()
