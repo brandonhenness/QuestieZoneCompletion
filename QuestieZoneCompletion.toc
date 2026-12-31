@@ -1,12 +1,13 @@
 ## Interface: 16001
 ## Title: Questie Zone Completion
-## Notes: Questie category and overall progress, with optional DaylightUI tracker support.
+## Notes: Questie progress bars and a quest chain tab beside the world map and quest log.
 ## Author: Brandon Henness and contributors
-## Version: 0.2.0-beta.16
-## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests
+## Version: 0.2.0-beta.17
+## OptionalDeps: Questie, QuestieDB, DaylightUI, DaylightUI_Quests, Spoken, Spoken_Places, QuestChain
 ## SavedVariablesPerCharacter: QuestieZoneCompletionDB
 ## Category: Quests
 ## X-License: GPL-3.0-only
+## X-Credits: QuestChain 1.0.7 by Tom (ridasak), Questie, Completao!! Forever and QuestieDB. Item data from Blizzard.
 ## X-Curse-Project-ID: 1816201
 
 Config.lua
@@ -16,4 +17,11 @@ OverallProgress.lua
 TrackerIntegration.lua
 SectionIntegration.lua
 UI.lua
+ChainData.lua
+ChainModel.lua
+ChainBrowse.lua
+ChainDetails.lua
+ChainPage.lua
+ChainLog.lua
+ChainDock.lua
 Core.lua

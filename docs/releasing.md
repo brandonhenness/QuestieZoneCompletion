@@ -247,6 +247,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 
 1. Update runtime source and the concise README; document integration changes,
    compatibility limitations and manual results. Review dependencies and licenses.
+   For player-facing changes, update the [CurseForge project description](curseforge-description.md)
+   and apply it through the author portal. The tag workflow publishes file notes separately.
 2. Curate `CHANGELOG.md` for the tag. Its contents are used as release notes on
    both services. The initial public tag is `v0.2.0-beta.5`; retain a beta channel
    while broader in-game validation remains outstanding.
@@ -256,7 +258,7 @@ before creating the GitHub draft, rather than silently skipping the upload.
    python tools/package.py
    lua5.1 tests/run.lua
    python -m unittest discover -s tests -p 'test_*.py' -v
-   python tools/package.py --version v0.2.0-beta.16 --output dist/QuestieZoneCompletion-v0.2.0-beta.16-forever.zip
+   python tools/package.py --version v0.2.0-beta.17 --output dist/QuestieZoneCompletion-v0.2.0-beta.17-forever.zip
    ```
 
    Lua executable names vary locally. CI additionally compiles every Lua file
@@ -264,8 +266,8 @@ before creating the GitHub draft, rather than silently skipping the upload.
 4. Commit the reviewed changes, then create and push the deliberate version tag:
 
    ```powershell
-   git tag -a v0.2.0-beta.16 -m 'Questie Zone Completion 0.2.0 beta 16'
-   git push origin v0.2.0-beta.16
+   git tag -a v0.2.0-beta.17 -m 'Questie Zone Completion 0.2.0 beta 17'
+   git push origin v0.2.0-beta.17
    ```
 
 5. Inspect Actions validation, archive contents, SHA-256 and the GitHub Release.

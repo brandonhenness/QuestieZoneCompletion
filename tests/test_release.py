@@ -14,6 +14,15 @@ from unittest.mock import patch
 from tools import package, publish
 
 
+# Keep this fixture independent of the packager's load-order contract.
+COMPANION_FILES = {
+    "DaylightIntegration.lua": b"local bridge = {}\n",
+    "DaylightSettings.lua": b"local settings = {}\n",
+    "DaylightJournal.lua": b"local journal = {}\n",
+    "DaylightStyle.lua": b"local style = {}\n",
+}
+
+
 def source(root: Path):
     (root / package.TOC).write_text("\n".join([
         "## Interface: 16001", "## Title: Questie Zone Completion", "## Version: 0.1.0",
@@ -34,10 +43,10 @@ def companion_source(root: Path):
         "## Interface: 16001", "## Title: Questie Zone Completion (DaylightUI Plugin)", "## Version: 0.1.0",
         "## Dependencies: QuestieZoneCompletion, DaylightUI", "## LoadOnDemand: 1",
         "## Category: DaylightUI Plugins", f"## Group: {package.COMPANION}",
-        "DaylightIntegration.lua", "DaylightSettings.lua", "",
+        *COMPANION_FILES, "",
     ]), encoding="utf-8")
-    (companion / "DaylightIntegration.lua").write_text("local bridge = {}\n", encoding="utf-8")
-    (companion / "DaylightSettings.lua").write_text("local settings = {}\n", encoding="utf-8")
+    for name, data in COMPANION_FILES.items():
+        (companion / name).write_bytes(data)
     (companion / "LICENSE").write_bytes((root / "LICENSE").read_bytes())
     return companion
 
@@ -119,8 +128,9 @@ class PackageTests(unittest.TestCase):
         archive = self.root / "companion.zip"
         package.build(self.root, archive, "v0.1.0-beta.2")
         contents = package.validate_zip(archive, self.root, "v0.1.0-beta.2")
-        self.assertEqual(len(contents), 8)
-        self.assertEqual(contents[f"{package.COMPANION}/DaylightSettings.lua"], b"local settings = {}\n")
+        self.assertEqual(len(contents), 10)
+        for name, data in COMPANION_FILES.items():
+            self.assertEqual(contents[f"{package.COMPANION}/{name}"], data)
         self.assertEqual({name.split("/")[0] for name in contents}, {package.ADDON, package.COMPANION})
         for name in [f"{package.ADDON}/{package.TOC}", package.COMPANION_TOC]:
             self.assertIn(b"## Version: 0.1.0-beta.2\n", contents[name])
@@ -140,9 +150,10 @@ class PackageTests(unittest.TestCase):
             ("QuestieZoneCompletion, DaylightUI", "QuestieZoneCompletion, DaylightUI, DaylightUI_Quests"),
             ("## LoadOnDemand:", "## RequiredDeps: UnrelatedDependency\n## LoadOnDemand:"),
             ("## LoadOnDemand: 1", "## LoadOnDemand: 0"),
-            ("DaylightSettings.lua", ""),
-            ("DaylightIntegration.lua", ""),
+            *((name, "") for name in COMPANION_FILES),
             ("DaylightIntegration.lua\nDaylightSettings.lua", "DaylightSettings.lua\nDaylightIntegration.lua"),
+            ("DaylightSettings.lua\nDaylightJournal.lua", "DaylightJournal.lua\nDaylightSettings.lua"),
+            ("DaylightJournal.lua\nDaylightStyle.lua", "DaylightStyle.lua\nDaylightJournal.lua"),
             ("DaylightIntegration.lua", "Core.lua\nDaylightIntegration.lua"),
             ("DaylightIntegration.lua", "../DaylightIntegration.lua"),
             ("DaylightIntegration.lua", "./DaylightIntegration.lua"),
@@ -160,7 +171,7 @@ class PackageTests(unittest.TestCase):
 
     def test_companion_directory_requires_all_runtime_files_and_our_license(self):
         companion = companion_source(self.root)
-        for name in [f"{package.COMPANION}.toc", "DaylightIntegration.lua", "DaylightSettings.lua", "LICENSE"]:
+        for name in [f"{package.COMPANION}.toc", *COMPANION_FILES, "LICENSE"]:
             with self.subTest(missing=name):
                 path = companion / name
                 original = path.read_bytes()
@@ -217,7 +228,7 @@ class PackageTests(unittest.TestCase):
         original = self.root / "original.zip"
         package.build(self.root, original)
         contents = package.validate_zip(original, self.root)
-        for name in ["DaylightIntegration.lua", "DaylightSettings.lua"]:
+        for name in COMPANION_FILES:
             entry = f"{package.COMPANION}/{name}"
             for missing in [True, False]:
                 with self.subTest(entry=entry, missing=missing):
@@ -238,8 +249,8 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs"):
             package.validate_zip(original, self.root, "v0.1.0-beta.3")
         package.build(self.root, normalized, "v0.1.0-beta.3", source_zip=original)
-        (companion / "DaylightIntegration.lua").write_bytes(b"local bridge = {}\r\n")
-        (companion / "DaylightSettings.lua").write_bytes(b"local settings = {}\r\n")
+        for name, data in COMPANION_FILES.items():
+            (companion / name).write_bytes(data.replace(b"\n", b"\r\n"))
         package.build(self.root, local, "v0.1.0-beta.3")
         self.assertEqual(normalized.read_bytes(), local.read_bytes())
         package.validate_zip(normalized, self.root, "v0.1.0-beta.3")

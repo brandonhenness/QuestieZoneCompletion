@@ -35,12 +35,17 @@ end
 local ns, refreshes = {}, 0
 function ns:RequestRefresh() refreshes = refreshes + 1 end
 function ns:Print(message) error(message) end
-assert(loadfile(root .. "/Config.lua"))(addon, ns)
+for _, file in ipairs({"Config", "QuestieAdapter", "ChainData", "ChainModel", "ChainBrowse",
+    "ChainDetails", "ChainPage", "ChainLog", "ChainDock"}) do
+    assert(loadfile(root .. "/" .. file .. ".lua"))(addon, ns)
+end
 ns.settings = ns.Config.Initialize()
 _G[addon] = ns
 local private = {}
 assert(loadfile(folder .. "DaylightIntegration.lua"))(companion, private)
 assert(loadfile(folder .. "DaylightSettings.lua"))(companion, private)
+assert(loadfile(folder .. "DaylightJournal.lua"))(companion, private)
+assert(loadfile(folder .. "DaylightStyle.lua"))(companion, private)
 assert(ns.DaylightIntegration:Connect() == quests)
 if quests then
     stub.FireEvent("PLAYER_LOGIN")
@@ -50,6 +55,20 @@ assert(dui.loggedIn)
 dui:Set("general", "motion", false)
 stub.RunTimers()
 assert(ns.DaylightIntegration:IsSelected() == quests)
+assert(ns.DaylightJournal:IsActive() == quests)
+assert(not not ns.DaylightStyle:Enabled() == quests)
+if quests then
+    local native = dui:GetModule("Quests").ns
+    local q = {id = 3909, title = "The Videre Elixir"}
+    local keys, labels = native.Journal.MenuKeys(q)
+    native.Clicks.PluginRows(q, keys, labels)
+    local key = "plugin:" .. companion .. ":showChain"
+    assert(labels[key] == "Show Quest Chain")
+    dui:Set("Quests", "journal", false)
+    assert(not ns.DaylightStyle:Enabled())
+    dui:Set("Quests", "journal", true)
+    assert(ns.DaylightStyle:Enabled())
+end
 
 local options, panel = dui.Options, dui.OptionsPanel
 local plugin = assert(dui.Plugins.list[companion], "No plugin listing")

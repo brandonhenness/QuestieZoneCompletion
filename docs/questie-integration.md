@@ -1,5 +1,40 @@
 # Questie integration
 
+## Quest chains and the map
+
+Inspected the installed Forever versions of **Questie 12.23.0**, **Spoken and Spoken Places 3.19.0** and **QuestChain 1.0.7** on 2026-12-30. The chain modules are independent of Journey totals. The GPL-3.0 QuestChain data snapshot in `ChainData.lua` scopes its 14 generated tables to `ns.ChainData`. Preserve that namespace when updating the upstream records. IDs identify quests, including the two quests named The Videre Elixir.
+
+The dock uses Blizzard's `LargeSideTabButtonTemplate` and `DefaultPanelFlatTemplate`. Spoken Places has no shared tab registry. It measures visible children at the right edge of the map and places its own tab below them. While all panels are closed, our tabs anchor to the map border. While a panel is open, each other destination gets a tab on that panel's outer edge. Keeping these tabs out of the map's immediate children prevents Spoken from counting the panel's width as part of a tab. In gamepad mode the dock uses `UIParent` to stay outside the map's navigation tree.
+
+The integration uses `SpokenPlaces:SetMapPanelCollapsed` to switch pages. It temporarily hides Spoken's collapsed toggle while a different panel is open, then asks `SpokenPlaces:RefreshPanel()` to restore it according to Spoken's own settings. A post-hook on `SetMapPanelShown` catches changes while both of Spoken's frames are hidden. The page uses Spoken's round buttons, scrollbar and Places art helpers when available, with native fallbacks.
+
+The chain heading, rows and reward icons use Forever's `InsecureActionButtonTemplate`. A left click outside combat checks the quest ID against the live log. For accepted quests, `PreClick` selects the quest and opens its map **before** resolving the title. Changing maps can rebuild the title pool. The template forwards the click to the matching Blizzard title or tracker header. If neither is available, the map can still change. Calling the log's detail functions directly from addon Lua can interfere with later map navigation in combat. Blizzard's controller UI keeps its own log navigation. DaylightUI's Journal handles the request through `Journal.OpenTo`.
+
+When the client has no quest map, the adapter can ask Questie's `TrackerUtils.ShowQuestOnMap` for a logged quest's objective. Pickup previews resolve the zone through `ZoneDB:GetAreaIdByName` and `GetUiMapIdByAreaId`, with the client's map tree as fallback. The five-second marker belongs to the addon. OpenMap's stitched view can center on the pickup using `WorldFromMap` and `ShowWorld`. Only explicit location clicks place waypoints.
+
+Spoken 3.19 calls `Set("mapPanelCollapsed", false)` just before measuring the map's children. A post-hook clears our collapsed tabs at that point so Spoken gets the final panel position on its first pass. The panel's `OnShow` places the remaining tabs on its outer edge immediately. A deferred layout restores the tabs if Spoken cannot open the panel.
+
+Other addons can register one tab per panel after Questie Zone Completion loads. Supply a hidden panel that manages its own map anchoring, visibility, close button and cleanup. The dock watches its show and hide events and calls `close` when another panel opens. The optional `available` callback controls tab visibility. Call `dock:Layout()` after changing that setting.
+
+```lua
+local dock = QuestieZoneCompletion and QuestieZoneCompletion.ChainDock
+if dock and dock.RegisterPanel then
+    dock:RegisterPanel({
+        frame = journalPanel,
+        label = "Journal",
+        icon = 134400,
+        open = function() journalPanel:Show() end,
+        close = function() journalPanel:Hide() end,
+    })
+end
+```
+
+The host addon should let the dock supply the tab. For independent controls that remain on the map edge, the dock reserves space and leaves their parent, anchors and click handlers alone.
+
+`ChainLog.lua` observes quest details, `SUPER_TRACKING_CHANGED` and successful calls to Questie's `TrackerUtils:FocusQuest`. The latest choice survives ordinary log redraws and map closures. The adapter reads `TrackerFocus` without changing it. The log title pool supplies step labels where space permits, with a tooltip fallback. `QuestieAdapter:QuestParty` reads `QuestieComms.remoteQuestLogs` for online group members, respecting `CommsVisibility` when present. The addon sends no group messages. Recheck these optional internal interfaces when upstream addons change.
+
+If the original QuestChain addon runs, its own log tags take precedence. The default `QuestChainPanel` anchored to the map is hidden while the replacement tab is available. Its saved offsets, settings and separate dungeon host are left alone.
+
 Originally inspected on 2026-11-18; runtime tracker layout was revisited on 2026-11-29 using the pinned Questie checkout below and the locally installed Questie `12.16.0`. Startup readiness was checked again against that installed source. On 2026-12-03, installed Questie `12.18.0` was inspected after the user reported missing tracked-category bars while overall and separate current-zone displays still worked, without DaylightUI in use. Its sorting migration explains the failed section-detection check; the beta.12 compatibility fix still requires client confirmation. Earlier screenshots identify untracked-zone, width/resize and startup-display problems in preceding builds. These are source inspections and limited user-reported observations, not agent-run Forever tests. Questie and QuestieDB files are installed separately and are never bundled or modified.
 
 ## Verified upstream revisions
@@ -159,6 +194,12 @@ The shared **Quest count** setting (`progressMode`) applies to current-zone, cat
 The summary is available in every display placement. Inside Questie reserves a compact content-edge area only for enabled overall progress; native section bars show progress beneath existing tracked headings. It does not add a current-zone summary when that zone has no tracked heading. **All tracked categories** remains separate from overall scope: `/qzc sections all` adds a Cooking quest bar only when that verified native heading is visible, while `/qzc overall on` counts the selected quest population across all known groups regardless of what is tracked.
 
 ## Optional DaylightUI companion
+
+`DaylightJournal.lua` follows the **Journal** setting in the Quests module independently of the tracker selection. The Journal covers Blizzard's log, which can continue reporting an older selection. The companion observes successful Journal opens, leaves the underlying selection alone and adds progress text only where the Journal has room. QuestChain handles Blizzard's log separately.
+
+The public API supplies the widgets, palette, settings, quest menus, events and hook handles. Recheck the internal `DaylightUI:GetModule("Quests").ns.Journal` contract after updates. The companion hooks `ShowQuest`, `FillList`, `Tip` and `Apply`, reads `S` and `frame.list.stack.pieces`, and checks the visible row's quest, title and badge. It adds its own text without changing the row's anchors. The chain page uses DaylightUI button labels and the optional `SetActive` method for filters.
+
+`DaylightStyle.lua` registers **Show Quest Chain** in DaylightUI's quest menus where supported. When the Journal is enabled, the chain panel uses DaylightUI's shell, opacity, typography, accent and controls. The dock caches one frame per style and transfers navigation state between them. The native side tabs remain compatible with Spoken. With the Journal or companion disabled, the dock uses the parchment page.
 
 **`QuestieZoneCompletion_DaylightUI`** loads on demand. Starting with beta.16, this companion requires only the main addon and `DaylightUI`. The main addon keeps both DaylightUI dependencies optional. Core requests the companion once DaylightUI has loaded, including a late `ADDON_LOADED` event. Combat delays loading until `PLAYER_REGEN_ENABLED`. A disabled companion remains silent. The optional `DaylightUI_Quests` module can connect later without registering another settings page.
 

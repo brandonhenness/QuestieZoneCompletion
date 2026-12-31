@@ -184,6 +184,7 @@ frame:SetScript("OnEvent", function(_, event, name)
             QuestieZoneCompletionDB = ns.Config.Initialize(QuestieZoneCompletionDB)
             ns.settings = QuestieZoneCompletionDB
             initialized = true
+            if ns.ChainDock then ns.ChainDock:Initialize() end
             ns.UI:Create()
             ns.UI:ApplySettings()
             local registered, message = ns.Config.RegisterSettings()

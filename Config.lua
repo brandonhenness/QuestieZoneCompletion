@@ -17,6 +17,8 @@ local defaults = {
     trackerPlacement = "embedded",
     sectionScope = "all",
     showOverall = true,
+    chainTab = true,
+    chainTags = true,
     x = -300,
     y = 100,
 }
@@ -41,6 +43,27 @@ function Config.GetTextSize(nativeSize, fallback)
     return bounded(nativeSize, bounded(fallback, defaults.textSize, 6, 32), 6, 32)
 end
 
+-- Keep only the filter switches. Search text, zones, log contents and history
+-- belong to a single browsing session.
+function Config.ChainFilters(source)
+    local filters = {}
+    if type(source) ~= "table" then return filters end
+    for _, key in ipairs({"near", "chains", "unfinished"}) do
+        if source[key] == true then filters[key] = true end
+    end
+    if source.gear == true then
+        filters.gear = true
+    elseif type(source.gear) == "table" then
+        for i = 2, 4 do
+            if source.gear[i] == true then
+                filters.gear = filters.gear or {}
+                filters.gear[i] = true
+            end
+        end
+    end
+    return filters
+end
+
 function Config.Initialize(saved)
     local source = type(saved) == "table" and saved or {}
     local settings = {}
@@ -52,6 +75,7 @@ function Config.Initialize(saved)
     end
     settings.scale = bounded(source.scale, defaults.scale, 0.6, 1.8)
     settings.textSize = textSize(source.textSize)
+    settings.chainFilters = Config.ChainFilters(source.chainFilters)
     settings.opacity = bounded(source.opacity, defaults.opacity, 0, 1)
     settings.x = bounded(source.x, defaults.x, -10000, 10000)
     settings.y = bounded(source.y, defaults.y, -10000, 10000)
@@ -97,6 +121,7 @@ end
 
 local function apply()
     if ns.UI then ns.UI:ApplySettings() end
+    if ns.ChainDock then ns.ChainDock:ApplySettings() end
     Config.RefreshControls()
 end
 
@@ -196,6 +221,7 @@ function Config.Reset()
     cancelTextSyncWarning()
     for key in pairs(ns.settings) do ns.settings[key] = nil end
     for key, value in pairs(defaults) do ns.settings[key] = value end
+    ns.settings.chainFilters = {}
     apply()
     ns:RequestRefresh()
 end
@@ -297,6 +323,12 @@ Config.groups = {
             "Adjust the Separate window background opacity. Attached displays follow the active tracker's background.",
             {min = 0, max = 1, step = 0.05, unit = "%", shown = function() return not ns.settings.attachToTracker end,
              format = function(value) return string.format("%d%%", math.floor(value * 100 + 0.5)) end}),
+    }},
+    {label = "Quest chains", items = {
+        option("chainTab", "Show Quest Chain tab",
+            "Browse quest chains beside the windowed world map. This replaces QuestChain's docked map panel while enabled."),
+        option("chainTags", "Show chain steps in the quest log",
+            "Show chain progress in the quest log or DaylightUI Journal. If QuestChain is running, it handles the Blizzard log."),
     }},
     {label = "Actions", items = {
         {label = "Display defaults", text = "Reset", action = Config.Reset, confirm = true,
@@ -416,6 +448,13 @@ function Config.HandleCommand(message)
     elseif command == "refresh" then
         ns:RequestRefresh()
         return
+    elseif command == "chain" and argument == "" then
+        if ns.ChainDock then ns.ChainDock:Toggle() end
+        return
+    elseif command == "chain" or command == "tags" then
+        local value = switch(argument)
+        if value == nil then ns:Print("Use /qzc " .. command .. " on or off."); return end
+        set(command == "chain" and "chainTab" or "chainTags", value)
     elseif command == "open" then
         local ok, reason = ns.Adapter:OpenJourney()
         if not ok then ns:Print(reason or "Questie Journey is unavailable.") end
@@ -459,7 +498,8 @@ function Config.HandleCommand(message)
         end
         set("sectionScope", argument)
     else
-        ns:Print("/qzc [show | hide | config | reset | refresh | open]")
+        ns:Print("/qzc [show | hide | config | reset | refresh | open | chain]")
+        ns:Print("/qzc chain on/off or /qzc tags on/off")
         ns:Print("/qzc scale 0.6-1.8; opacity 0-1; complete on/off; attach on/off; mode total/available")
         ns:Print("/qzc placement embedded/above; sections current/all; overall on/off")
         return

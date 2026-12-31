@@ -67,7 +67,7 @@ local function register()
     local title = "Questie Zone Completion"
     local plugin = dui:RegisterPlugin(owner, {
         addon = owner, title = title, short = "Zones", needs = {1, 1}, color = "FFD24A", icon = icon,
-        blurb = "Track quest completion by zone and across all Questie categories.",
+        blurb = "Track zone completion, browse quest chains and show chain steps in the quest log.",
     })
     if plugin and plugin.off then return end
     dui:RegisterModule(owner, {plugin = owner, label = title, options = {pages = {

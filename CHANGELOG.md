@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0-beta.17
+
+**New Quest Chain tab** — Open the windowed world map and select the book beside your quest log, or type `/qzc chain`. See what you've completed, what unlocks next and where to go.
+
+- Follow the quest you focus in Questie or select in the log, including choices made while the panel was closed.
+- Click a quest title or step to open its log entry and map. For quests outside the log, the map briefly marks the known pickup location.
+- Switch directly between Quest Chain, Spoken's **Place Story** and other addons that register a map panel.
+- With the DaylightUI Journal enabled, Quest Chain uses DaylightUI's appearance, follows Journal selections and displays chain steps beside quest titles. Right-click a quest in the Journal or tracker and choose **Show Quest Chain**.
+- Inspect chain progress, optional introductions and unlocks. Expanded steps show status once and separate objectives, instructions, requirements, locations and rewards.
+- The toolbar below the title uses the quest log's **Back** button on the left, with **Browse** and **?** on the right. **Back** returns to your previous view or to **My quests** if you opened a quest directly.
+- Browse quests by zone or dungeon. Single-zone lists use compact rows with aligned levels and rewards. **Zones** and **Gear** sit in the toolbar above a full-width search field. **Near level**, **Unfinished** and **Chains** show checkboxes even when turned off.
+- Use `/qzc chain` to toggle the panel or `/qzc config` to manage the tab and quest-log step labels.
+- Includes data and logic adapted from [QuestChain 1.0.7](https://www.curseforge.com/wow/addons/questchain) by Tom (ridasak). QuestChain and Spoken are optional.
+
+The chain browser includes an English snapshot of 5,734 quests. Some Forever quests or rewards may have changed. Wider in-game testing, including DaylightUI, is still in progress.
+
 ## 0.2.0-beta.16
 
 **You can now make the progress text bigger.** Type `/qzc config`, uncheck **Sync text size with tracker**, choose **Use custom size**, then adjust **Text size** from 8 to 32 points. Each character remembers its own size, even if you turn sync back on.

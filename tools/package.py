@@ -17,6 +17,7 @@ ADDON = "QuestieZoneCompletion"
 TOC = f"{ADDON}.toc"
 COMPANION = "QuestieZoneCompletion_DaylightUI"
 COMPANION_TOC = f"{COMPANION}/{COMPANION}.toc"
+COMPANION_LOAD_ORDER = ("DaylightIntegration.lua", "DaylightSettings.lua", "DaylightJournal.lua", "DaylightStyle.lua")
 MANIFESTS = {TOC, COMPANION_TOC}
 INTERFACE = "16001"
 SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta)\.([1-9]\d*))?\Z")
@@ -93,8 +94,8 @@ def validate_source(root: Path) -> list[str]:
             raise ValueError("Companion must require only the main addon and DaylightUI core")
         if companion_metadata.get("LoadOnDemand") != "1":
             raise ValueError("Companion must load on demand")
-        if companion_files != ["DaylightIntegration.lua", "DaylightSettings.lua"]:
-            raise ValueError("Companion must load DaylightIntegration.lua followed by DaylightSettings.lua")
+        if tuple(companion_files) != COMPANION_LOAD_ORDER:
+            raise ValueError("Companion must load exactly these files in order: " + ", ".join(COMPANION_LOAD_ORDER))
         if (companion_metadata.get("Category") != "DaylightUI Plugins"
                 or companion_metadata.get("Group") != COMPANION):
             raise ValueError("Companion category or group is invalid")

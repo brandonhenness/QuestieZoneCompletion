@@ -16,6 +16,72 @@ local function import(name)
     return loader:ImportModule(name)
 end
 
+function Adapter:TrackerFocus()
+    local char = Questie and Questie.db and Questie.db.char
+    local id = char and char.TrackerFocus
+    if type(id) == "number" and id > 0 then return id end
+end
+
+-- Use Questie's Forever zone overrides even when the client's map tree
+-- hasn't populated yet. ZoneDB is initialized after the modules load.
+function Adapter:ZoneMapID(name)
+    local modules = QuestieLoader and QuestieLoader._modules
+    local zones = modules and modules.ZoneDB
+    if not zones or not zones.GetAreaIdByName or not zones.GetUiMapIdByAreaId then return end
+    local ok, area = pcall(zones.GetAreaIdByName, zones, name)
+    if not ok or type(area) ~= "number" or area <= 0 then return end
+    local found, id = pcall(zones.GetUiMapIdByAreaId, zones, area)
+    if found and type(id) == "number" and id > 0 then return id end
+end
+
+-- Questie can locate an objective or finisher when Blizzard has no quest POI.
+function Adapter:ShowQuestOnMap(id)
+    local modules = QuestieLoader and QuestieLoader._modules
+    local tracker = modules and modules.TrackerUtils
+    if not tracker or type(tracker.ShowQuestOnMap) ~= "function" then return false end
+    local ok, opened = pcall(tracker.ShowQuestOnMap, id)
+    return ok and opened == true
+end
+
+-- The focus button, tracker menu and Questie.API all use this method. A failed
+-- focus attempt leaves TrackerFocus unchanged, so check the result before use.
+function Adapter:ObserveTrackerFocus(callback)
+    local modules = QuestieLoader and QuestieLoader._modules
+    local utils = modules and modules.TrackerUtils
+    if type(utils) ~= "table" or utils == self.focusHook or type(utils.FocusQuest) ~= "function" then return end
+    local ok, err = pcall(hooksecurefunc, utils, "FocusQuest", function(_, id)
+        if not id or id ~= self:TrackerFocus() then return end
+        local called, reason = pcall(callback, id)
+        if not called then self.trackerError = tostring(reason) end
+    end)
+    if ok then self.focusHook = utils else self.trackerError = tostring(err) end
+end
+
+-- Read only what Questie already shares. Never request or broadcast logs.
+function Adapter:QuestParty(id)
+    if not IsInGroup or not IsInGroup() then return end
+    local modules = QuestieLoader and QuestieLoader._modules
+    local comms = modules and modules.QuestieComms
+    local logs = comms and comms.remoteQuestLogs
+    local players = logs and logs[id]
+    if type(players) ~= "table" then return end
+    local visibility, lines = modules.CommsVisibility, {}
+    for name, objectives in pairs(players) do
+        if type(name) == "string" and type(objectives) == "table"
+            and (UnitInParty(name) or UnitInRaid(name)) and UnitIsConnected(name)
+            and not UnitIsUnit(name, "player")
+            and (not visibility or not visibility.ShouldShowPartyObjective
+                or visibility:ShouldShowPartyObjective(name, id)) then
+            local ready = true
+            for _, objective in pairs(objectives) do
+                if type(objective) ~= "table" or not objective.finished then ready = false; break end
+            end
+            lines[#lines + 1] = name .. (ready and " is ready to turn in." or " is on this quest.")
+        end
+    end
+    if #lines > 0 then table.sort(lines); return lines end
+end
+
 function Adapter:Connect(onReady, onUpdate)
     if not Questie or not LibQuestieDB then
         return false, "Install and enable compatible Forever versions of Questie and QuestieDB."

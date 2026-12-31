@@ -17,7 +17,8 @@ local function test(name, callback)
     end
 end
 
-for _, name in ipairs({"progress", "config", "adapter", "navigation", "overall", "tracker", "sections", "daylight", "ui", "core"}) do
+for _, name in ipairs({"progress", "config", "adapter", "navigation", "overall", "tracker", "sections", "daylight", "ui", "core",
+    "chains", "browse", "chain_details", "chain_dock", "chain_log", "chain_page", "daylight_journal"}) do
     local path = "tests/" .. name .. ".lua"
     local chunk, err = loadfile(path)
     if not chunk then error(err) end

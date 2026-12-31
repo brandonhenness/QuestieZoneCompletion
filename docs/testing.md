@@ -1,5 +1,33 @@
 # Validation and manual test matrix
 
+## Quest Chain in beta.17
+
+On 2026-12-30, **432 Lua tests** and **25 Python tests** passed. Lua 5.1 compiled 39 files including the two DaylightUI fixtures. Separate mock runs loaded the installed Spoken 3.19.0 parchment and scrollbar helpers and opened all 5,734 records. A simulated map ran 64 combinations against the installed Spoken Places map script, covering initial visibility, outer tabs, load order, independent tabs, border styles and input mode changes. The simulation checked panel positions on the click frame and after deferred layout. Additional tests exercised four registered panels, a crowded column and a narrow screen. The installed Questie 12.23.0 focus button and tracker passed a simulated switch, failed focus, stale redraw, reopen and return to the log.
+
+Simulated layouts checked every completed quest at three widths, including quests with item-only rewards and those with no additional details. Aquementas covered live objectives, wrapping and a change to completed status. Browse tests covered compact Tanaris results, scrolling to the last row, global search, dungeon pickup zones and the cached Forever search and clear handlers.
+
+The toolbar checks used Spoken's round buttons at three panel widths with and without Blizzard's quest log strip and search artwork. They covered the 90 × 22 Back button, spacing, hover, press, Tips, Browse and the zone picker. The DaylightUI fixture also switched themes while Tips was open and checked that Back restored the expanded quest.
+
+DaylightUI **2.5.2, 3.0.1, 3.1, 3.2 and 3.3** passed the settings fixture with and without the Quests module. The chain fixture loaded each version's real widgets with simulated WoW frames and checked Journal selection, a single 4/13 label, the quest menu action, expanded details, colors, opacity, searches, filters, Back, live style changes and reopening the map.
+
+The cached Forever click handler and action dispatch ran with simulated quest buttons. The DaylightUI fixture also checked that two chain clicks opened the matching Journal details and maps, including a collapsed quest panel.
+
+Quest 86577 covered an unaccepted Felwood preview, a live acceptance before the log list refresh, the five-second marker at the giver, zoom scaling and simulated OpenMap centering. Other cases checked that the title lookup used the rebuilt pool after changing maps, the active step in a zone search, reward-icon clicks, and Back from a directly opened quest.
+
+Live Forever checks remain open.
+
+- Expand **Aquementas** or another accepted quest with a long objective. Check the status below its name, the gaps around headings, wrapped text and clickable locations. Compare an earlier completed step and a future step with several reward choices.
+- In **Browse**, confirm **Zones** and **Gear** sit between **Back** and the book icon. Check the full-width search and its clear button. Compare the level and reward columns in a single zone, a global search and a dungeon. Toggle each filter using both its box and label. Check that the labels stay still, the empty boxes remain visible and saved choices survive a reload. Pick multiple zones and gear rarities, then return to the list and check for stray checkboxes on quest rows.
+- Open each tab and verify that only the active tab disappears and the panel sits beside the log. Switch via the tab at the far right, then close either panel to restore both tabs. Repeat after expanding or collapsing the log, maximizing and restoring the map, and closing and reopening it.
+- Compare the brown toolbar and plain **Back** button with an open Blizzard quest detail. Check that the controls clear the frame border and the quest title starts below them. Hover over **?**, then click it and scroll through the guide. Try both **?** and **Back** to return. Open **Browse** and repeat from a search, a zone or gear selection and an expanded quest. Check the icons and scroll position with and without Spoken and the DaylightUI Journal.
+- Leave one quest's details visible. Focus a different quest in Questie, wait for an objective update and check that the new chain remains selected. Repeat with the map closed, then pick the original quest from the log. Confirm that a waypoint alone leaves a search or pinned quest in place.
+- Click an accepted quest in the chain panel with the log visible, folded and hidden. Check the details and map against a direct log click. Repeat from search results, use Back and check that Shift-click only links the quest. Verify map pins still work in combat afterward.
+- Open **A Sampling of Putrescence** directly. Verify that **Back** is visible and returns to **My quests**. Before accepting it, click the title or step from another map and look for Kelek Skykeeper at 51.1, 81.8 in Felwood. Check that the temporary marker disappears and leaves an existing waypoint in place.
+- For quest 3909 with the first three quests complete, verify step 4 of 13, 45,450 XP remaining and the distinct helper quest 4041. Confirm that turning in a quest updates progress.
+- Test a long chain, a quest without known data, chat links, gear comparison, waypoint actions, global search, multiple zones, map pins and Back.
+- Check the tab and step-label settings with Spoken and standalone QuestChain enabled and disabled. Verify that map navigation and combat actions remain available with mouse and gamepad controls.
+- In DaylightUI, toggle the Journal with a search or quest detail open. Check that navigation survives the switch to parchment and back. Try **Show Quest Chain** from both the tracker and Journal, and check step labels with long titles, party badges and narrow map widths.
+
 ## DaylightUI settings page
 
 On **2026-12-20**, the development build passed **355 Lua cases**, **25 Python
@@ -15,13 +43,14 @@ changed placement, edited opacity, refreshed from a slash command and exercised
 individual, page and display resets. The text-size warning used simulated
 Blizzard popup callbacks.
 
-To repeat both paths, run these commands from a trusted DaylightUI checkout
+To repeat both settings paths and the chain fixture, run these commands from a trusted DaylightUI checkout
 containing its `tests/stub.lua` and `tests/questworld.lua` files. Set `QZC` to
 the absolute path of this repository.
 
 ```sh
 lua5.1 "$QZC/tools/daylight_settings_fixture.lua" "$QZC"
 lua5.1 "$QZC/tools/daylight_settings_fixture.lua" "$QZC" quests
+lua5.1 "$QZC/tools/daylight_chain_fixture.lua" "$QZC"
 ```
 
 The development package is `dist/QuestieZoneCompletion-daylight-settings-dev-forever.zip`.

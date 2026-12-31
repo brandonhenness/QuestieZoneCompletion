@@ -1,15 +1,16 @@
 # Questie Zone Completion
 
-**See your zone's quest progress without navigating Questie's Journey menu.**
+**Track zone completion and find the next quest in a chain.**
 
-A compact companion addon for **World of Warcraft: Forever**, using Questie's existing zone groups and eligibility rules.
+Questie Zone Completion adds progress bars to your quest tracker and a **Quest Chain** tab to the world map in **World of Warcraft: Forever**. See how much of a zone you've finished, which quests unlock the next step and where to pick it up.
 
-**WoW Forever beta** · [GitHub release v0.2.0-beta.16](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.16) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion)
+**WoW Forever beta** · [GitHub release v0.2.0-beta.17](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.17) · [CurseForge project](https://www.curseforge.com/wow/addons/questie-zone-completion)
 
-**New in beta.16** — Adjust progress text from 8 to 32 points or keep it synced with your tracker. Open `/qzc config` or use the new DaylightUI settings page. See the [testing notes](docs/testing.md) for pending in-game checks.
+**New in beta.17** — Open the windowed world map and click the book tab beside your quest log, or type `/qzc chain`. Select a quest in the log or focus it in Questie to see its chain. Click **Browse** to find quests by zone, dungeon or gear reward. [Quest Chain guide](#using-quest-chain) · [Testing notes](docs/testing.md)
 
 ## Features
 
+- **Quest Chain** shows completed steps, prerequisites, objectives, rewards and pickup locations. It shares the map edge with Spoken's **Place Story** and matches DaylightUI when its Journal is enabled. The separate QuestChain addon is optional.
 - Current-zone counts, percentage and separate completed, in-progress, available and missing-requirement segments.
 - Automatic updates when zones, quests or eligibility change, with selectable **Available quests** and **All eligible quests** counts.
 - A slim progress bar beneath Questie's matching zone heading, using its existing tracker style.
@@ -24,7 +25,7 @@ A compact companion addon for **World of Warcraft: Forever**, using Questie's ex
 Requires **Forever interface `16001`**, [Questie](https://www.curseforge.com/wow/addons/questie), and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) supporting contract 4. Install compatible Forever builds of both dependencies separately. See [integration details](docs/questie-integration.md) for inspected versions and internal interface requirements.
 
 1. Install compatible Forever builds of both dependencies.
-2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.16) or [CurseForge Files](https://www.curseforge.com/wow/addons/questie-zone-completion/files/all).
+2. Download the ZIP from the [GitHub beta release](https://github.com/brandonhenness/QuestieZoneCompletion/releases/tag/v0.2.0-beta.17) or [CurseForge Files](https://www.curseforge.com/wow/addons/questie-zone-completion/files/all).
 3. Extract the addon folders into `_forever_/Interface/AddOns/`. The main manifest belongs at `QuestieZoneCompletion/QuestieZoneCompletion.toc`; keep the sibling `QuestieZoneCompletion_DaylightUI` folder too if using DaylightUI.
 4. Restart the client and enable the addon at character selection.
 
@@ -34,11 +35,34 @@ If you use [DaylightUI](https://github.com/dayightt/DaylightUI), install both ad
 
 Open **DaylightUI → General → Plugins → Questie Zone Completion → Open**. This page and `/qzc config` share the same per-character settings. The page works with DaylightUI core alone, even when you use Questie's tracker. Enable DaylightUI's **Quests** module to use its tracker.
 
+With **DaylightUI's Journal** enabled, Quest Chain uses DaylightUI's window, fonts, colors, search box and buttons. It follows the Journal's opacity. Turn the Journal off to return to parchment. Your current quest, expanded details, search and Back history carry over when you switch. You can use the Journal with either tracker.
+
+Click a quest in the Journal to update an open chain, or right-click a quest in DaylightUI's Journal or tracker and choose **Show Quest Chain** to open it directly. The action is available for quests with chain data while the tab is enabled. Under **Quest chains** in the plugin settings, you can turn the tab and step counts on or off independently. When a count won't fit beside a title, hover the quest to see it.
+
 When DaylightUI's own tracker is selected, **Display** reads **Inside DaylightUI** or **Above DaylightUI**. Inside adds bars only to existing, reliably mapped zone/category headings, plus optional Overall progress beneath the existing Quests header. Hiding zone names does not create replacement headings, and an empty tracker with its Quests header omitted has no overall bar. Above shows the current-zone and optional overall summaries above DaylightUI; Separate window keeps its existing behavior. Selecting Questie's tracker in DaylightUI returns attached progress to Questie; accept DaylightUI's reload prompt when requested so Questie can initialize its tracker.
 
 Counts still use Questie's full eligible groups and the shared Quest count setting, rather than only DaylightUI's displayed quests. Move the DaylightUI tracker with **`/dui unlock`**. Existing per-character display choices are retained without a new settings migration. See the [DaylightUI integration contract](docs/questie-integration.md#optional-daylightui-companion) and pending [client checks](docs/testing.md#daylightui-development-status).
 
 With **Sync text size with tracker** enabled, DaylightUI progress follows its native typography. Turn sync off to use this addon's **Text size** slider. **Scale** changes companion text and bar thickness inside or above DaylightUI while keeping the bars within the tracker's width. Native headings and tracker size are unchanged; extra space is reserved for the progress. Geometry changes wait until combat or a native zone drag ends.
+
+## Using Quest Chain
+
+Open the **windowed world map** and click the **book tab** on its right edge, or type `/qzc chain`. Focus a quest in the Questie tracker or click one in the quest log. Quest Chain follows the most recent choice, even if you made it while the panel was closed. With no selection, choose a quest from **My quests** or click **Browse**.
+
+When you open **Quest Chain** or Spoken's **Place Story**, its tab disappears. The other tabs move to the far right of the open panel. Click any of them to switch, or click the red **X** to return the tabs to the quest log. If the screen edge leaves too little space, the tabs can sit below or above the panel. The chain panel follows the map's position, height, scale and fade. Maximizing the map temporarily hides the panel and tabs.
+
+The toolbar below the window title matches the quest log. Click **?** on the right for a scrollable guide. Click it again or use **Back** on the left to return to the same step or search. **Back** on a directly opened quest takes you to **My quests**. It stays visible and dims at the start of the list. The icon beside **?** opens **Browse**. While browsing, that icon takes you back to **My log**. When choosing zones or gear, it becomes a check mark that applies your choices.
+
+- Green checks mark completed steps. Question marks show quests in your log and turn gold when ready to turn in. Gold exclamation marks indicate possible pickups. Hover a gray one to see the prerequisites. Expand optional lead-ins to see how a chain started.
+- Click an accepted quest in Quest Chain, **My quests** or **Browse** to open it in Blizzard's log or DaylightUI's Journal and move the map to the quest. The chain stays open. You can also click the title at the top of the chain. Quests you haven't accepted have no log entry. Clicking one previews its details and briefly marks its known pickup location on the map without changing your waypoint.
+- Expand a step to see its status under the quest name. Live objectives, instructions, requirements, locations and rewards have separate sections when available. Click a location to set a waypoint. TomTom is optional. Click a follow-up to open its chain and use **Back** to return. During combat and in Blizzard's controller UI, use the log directly for map navigation.
+- Hover an item to see its tooltip, hold **Shift** to compare gear, or **Shift-click** a quest or reward to link it in chat. Class picks are leveling suggestions. The summary estimates remaining XP and money from known rewards.
+- **Browse** starts in your zone. When all pickups match the zone in the heading, each quest fits on one row. A fraction shows how many steps you've completed. Type a quest or zone name to search everywhere. Click **Zones** or **Gear** in the toolbar to choose areas, dungeons or gear rarities. Zone counts estimate pickups that still give experience.
+- Click a checkbox or its label to toggle **Near level**, **Unfinished** or **Chains**. These three filters and the gear selection persist per character. Click quest or dungeon pins while the panel is open to inspect them.
+
+You can disable the separate **QuestChain** addon. If enabled, it still manages its labels in Blizzard's log. Questie Zone Completion supplies the DaylightUI Journal labels, hides QuestChain's default map panel while the new tab is enabled and leaves manually moved windows alone. Use `/qzc chain off` to return to the original panel. Spoken and QuestChain are optional.
+
+The chain browser uses an English snapshot with **5,734 quests**. New Forever quests, changed rewards and unavailable requirements may be missing. Completion flags and log progress come from the current character. The tracker still uses live Questie categories and eligibility rules.
 
 ## Usage
 
@@ -86,6 +110,9 @@ Only confirmed completions contribute to the percentage. Questie's **Available**
 | `/qzc` | Toggle visibility |
 | `/qzc show` / `hide` | Show or hide the widget |
 | `/qzc config` | Open Blizzard's AddOns settings category |
+| `/qzc chain` | Open or close the chain panel |
+| `/qzc chain on` / `off` | Enable or disable the map tab |
+| `/qzc tags on` / `off` | Show or hide step numbers in the quest log when Questie Zone Completion manages them |
 | `/qzc scale 0.6–1.8` | Set scale, e.g. `/qzc scale 1.2` |
 | `/qzc opacity 0–1` | Set the saved Separate window background opacity |
 | `/qzc mode total` / `available` | Select All eligible or Available quests for every bar |
@@ -124,5 +151,7 @@ CI checks Lua syntax/behavior, manifest safety and ZIP contents. Only version ta
 Report issues at [GitHub Issues](https://github.com/brandonhenness/QuestieZoneCompletion/issues), including client/addon versions, zone, progress basis and reproducible steps. Contributions are welcome.
 
 ## License
+
+The chain modules adapt data and logic from [QuestChain 1.0.7](https://www.curseforge.com/wow/addons/questchain) by Tom (ridasak), GPL-3.0. Quest data comes from Questie through Completao!! Forever by BakalaoStudios / LechuckThePirate, with additional links, creature levels and drop information from QuestieDB. Item data comes from Blizzard. Spoken provides optional UI helpers at runtime. No Spoken files or textures are bundled.
 
 [GNU GPL v3](LICENSE), including the independently written optional companion. Questie, QuestieDB and DaylightUI remain separate projects with their own licenses and are not modified or redistributed. The companion includes no DaylightUI code, art or media; DaylightUI's [license](https://github.com/dayightt/DaylightUI/blob/56692985dd8c22f4e4fcbff29830f45384f72de5/LICENSE) permits free plugins and requires the **(DaylightUI Plugin)** title suffix.
